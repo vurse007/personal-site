@@ -10,8 +10,8 @@ export const profile = {
   },
   bio: "I’m a high school senior working where biology meets code. I’m fascinated by what disease looks like up close — the patterns hidden in tissue, genes, and data — and by building technology that brings them into view. Higher resolution for healthcare, one cell at a time.",
   prompts: [
-    "What am I looking at on the left?",
-    "Walk me through your resume",
+    "Tell me about your research",
+    "Provide me with your resume",
     "What do you do for fun?",
   ],
 } as const;
