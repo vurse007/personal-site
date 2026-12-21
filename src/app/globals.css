@@ -10,6 +10,11 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  /* System serif stack (Iowan Old Style on Apple devices, Palatino on Windows). */
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, ui-serif, serif;
+  /* font-voice: Newsreader, for the name and bio. font-ui: Inter, for the interface. */
+  --font-voice: var(--font-newsreader), Georgia, ui-serif, serif;
+  --font-ui: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -22,5 +27,57 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-serif);
+}
+
+/* Hero intro. The name scrambles in (ScrambleName), then sets
+   html[data-hero-booted]; the .hero-reveal blocks then rise one after
+   another, staggered by --i. If the scramble never runs, a slower fallback
+   animation shows everything anyway. */
+@keyframes hero-reveal {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hero-reveal-fallback {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes scramble-show {
+  to {
+    visibility: visible;
+  }
+}
+
+.hero-reveal {
+  opacity: 0;
+  transform: translateY(6px);
+  animation: hero-reveal-fallback 0.8s cubic-bezier(0.22, 1, 0.36, 1) 4s forwards;
+}
+
+/* A new animation name restarts the timeline, so the stagger counts from boot. */
+html[data-hero-booted] .hero-reveal {
+  animation: hero-reveal 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 110ms + 80ms);
+}
+
+/* The name stays hidden until its first scrambled frame (or 2s, as a fallback). */
+.scramble-wait {
+  visibility: hidden;
+  animation: scramble-show 0s 2s forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-reveal {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
+  .scramble-wait {
+    visibility: visible;
+    animation: none;
+  }
 }
