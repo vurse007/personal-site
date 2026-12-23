@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+# AI agents: start at /llms.txt or /agents

@@ -2,11 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import { getVeilActivity } from "@/lib/veilActivity";
+import { INTRO_PLACEHOLDER, INTRO_PLACEHOLDER_COLS, INTRO_PLACEHOLDER_ROWS } from "./introPlaceholder";
+import { finishEntrance, resetEntrance, setIntroProgress } from "@/lib/entrance";
 
 /* ─────────────────────────── Tuning ─────────────────────────── */
 
-const BASE_SRC = "/xenium_img.png"; // fluorescence (bottom layer)
-const HEAT_SRC = "/xenium_heat.png"; // heatmap (top layer, revealed)
+const BASE_SRC = "/xenium_img.webp"; // fluorescence (bottom layer)
+const HEAT_SRC = "/xenium_heat.webp"; // heatmap (top layer, revealed)
 /** Fallback pixel size of the source images, used until they load. */
 const IMAGE_SIZE = { w: 5100, h: 2282 };
 /** Part of the source images to show (fractions). Trims the scale bar at the bottom right. */
@@ -33,12 +35,20 @@ const WAVE_LEAD = 80; // CSS px, dithered leading edge (toward top-left)
 const WAVE_TAIL = 700; // CSS px, the wake that fades out behind the crest
 const WAVE_WOBBLE = 45; // CSS px the front bends, so it isn't a ruler-straight line
 
-// Intro: the fluorescence image resolves in pixel steps, like a generated image coming in.
-const INTRO_STEPS = [0.02, 0.05, 0.1, 0.25, 0.5, 1]; // share of full resolution per step; 1 = the sharp image
-const INTRO_STEP_MS = 300; // hold per step (~1.8 s in all)
-// Second stage: the sharp heatmap holds, then the veil sweeps open onto the fluorescence the same way the
-// idle waves travel (bottom-right corner → top-left), with the same bent front.
-const INTRO_HOLD = 0.4; // s the sharp heatmap holds before the sweep
+// Intro: the heatmap starts as the placeholder's big blocks, then is worked through a square chunk at a time: down
+// a column of chunks, then on to the next, left to right. Each pass over a chunk fills in finer pixels, column by column.
+const INTRO_MS = 3000;
+const INTRO_CHUNK = 4; // the placeholder's blocks along each side of a chunk
+const INTRO_SMALLEST = 5; // CSS px; blocks stop splitting about here and go straight to sharp, as finer ones only shimmer
+const INTRO_PASS = 0.12; // s one pass takes to cross a chunk
+const INTRO_TICK = 0.03; // s between updates, so pixels land in batches, like work being finished
+const INTRO_FLASH = 0.12; // s a block stays lit after it splits
+const INTRO_SPARK = 0.6; // how much a block lights up as it splits
+const INTRO_HANDOFF_MS = 250; // crossfade from the intro to the veil's own drawing of the same image
+const INTRO_MAX_FRAME_MS = 50; // after a stall the intro carries on from where it was instead of skipping ahead
+// Second stage: the sharp heatmap holds, then the veil sweeps open onto the fluorescence the way the
+// intro went, left to right, at the pace of the idle waves and with the same bent front.
+const INTRO_HOLD = 0.9; // s the sharp heatmap holds before the sweep
 const INTRO_SWEEP_EDGE = 90; // CSS px, half-width of the dithered sweep edge
 
 const FADE_MS = 600; // reduced motion: plain crossfade duration
@@ -322,58 +332,142 @@ async function cropForTexture(img: HTMLImageElement, maxSide: number): Promise<T
 
 /* ─────────────────────────── Intro ─────────────────────────── */
 
-function makeCanvas(w: number, h: number) {
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, Math.round(w));
-  c.height = Math.max(1, Math.round(h));
-  return c;
-}
+const INTRO_MAX_SPLITS = 6; // 44 × 2⁶ = 2816 blocks across
 
-/** Average `src` down to tw×th, halving as it goes so every source pixel counts. */
-function downscale(src: HTMLCanvasElement | ImageBitmap, tw: number, th: number) {
-  let cur: HTMLCanvasElement | ImageBitmap = src;
-  while (cur.width / 2 >= tw && cur.height / 2 >= th) {
-    const half = makeCanvas(Math.ceil(cur.width / 2), Math.ceil(cur.height / 2));
-    const ctx = half.getContext("2d");
-    if (!ctx) break;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(cur, 0, 0, half.width, half.height);
-    cur = half;
-  }
-  const out = makeCanvas(tw, th);
-  const ctx = out.getContext("2d");
-  if (ctx) {
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(cur, 0, 0, out.width, out.height);
-  }
-  return out;
-}
+const INTRO_VERT = `#version 300 es
+in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
 
 /**
- * One tiny canvas per intro step (all but the last): the visible part of the
- * image averaged down to `step` × the panel's resolution. Drawn back up with
- * smoothing off, each becomes a grid of flat blocks.
+ * The image is a texture whose mip levels are exactly the block sizes, so a
+ * block's colour is one lookup. Each pixel follows its own block down through
+ * the sizes, for as many splits as that block's clock allows.
  */
-async function buildIntroFrames(img: HTMLImageElement, l: Layout) {
-  const k = img.naturalWidth / l.imgW; // source px per CSS px
-  const sx = -l.imgLeft * k;
-  const sy = -l.imgTop * k;
-  const sw = l.w * k;
-  const sh = l.h * k;
-  let region: HTMLCanvasElement | ImageBitmap;
-  try {
-    region = await createImageBitmap(img, sx, sy, sw, sh, {
-      resizeWidth: Math.round(l.w),
-      resizeHeight: Math.round(l.h),
-      resizeQuality: "high",
-    });
-  } catch {
-    region = makeCanvas(l.w, l.h);
-    region.getContext("2d")?.drawImage(img, sx, sy, sw, sh, 0, 0, region.width, region.height);
+const INTRO_FRAG = `#version 300 es
+precision highp float;
+precision highp int;
+uniform highp sampler2D uImage;
+uniform vec2 uRes;    // canvas, device px
+uniform vec2 uOrigin; // top-left of the image on the canvas, device px
+uniform vec2 uSize;   // the image on the canvas, device px
+uniform int uTop;     // mip level of the biggest blocks
+uniform int uSplits;  // splits until blocks are at their smallest; one more step then sharpens them
+uniform vec2 uFirst;  // the top-left block on screen, where the chunks are counted from
+uniform vec2 uChunks; // chunks on screen, across and down
+uniform float uTime;  // s
+out vec4 outColor;
+const vec2 GRID = vec2(${INTRO_PLACEHOLDER_COLS}.0, ${INTRO_PLACEHOLDER_ROWS}.0);
+const float CHUNK = ${INTRO_CHUNK.toFixed(1)};
+const float PASS = ${INTRO_PASS.toFixed(3)};
+const float TICK = ${INTRO_TICK.toFixed(3)};
+const float FLASH = ${INTRO_FLASH.toFixed(3)};
+const float TOTAL = ${(INTRO_MS / 1000 - INTRO_FLASH - INTRO_TICK).toFixed(3)};
+
+vec3 block(vec2 uv, int splits, out vec2 cell) {
+  vec2 grid = GRID * exp2(float(splits));
+  cell = clamp(floor(uv * grid), vec2(0.0), grid - 1.0);
+  return texelFetch(uImage, ivec2(cell), uTop - splits).rgb;
+}
+
+void main() {
+  vec2 uv = (vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) - uOrigin) / uSize;
+  vec3 sharp = texture(uImage, uv).rgb;
+  vec2 cell;
+  vec3 color = block(uv, 0, cell);
+  vec2 place = (cell - uFirst) / CHUNK;
+  vec2 chunk = floor(place);
+  // Chunks start one after another, the last just in time to finish.
+  float turn = (chunk.x * uChunks.y + chunk.y) / max(1.0, uChunks.x * uChunks.y - 1.0);
+  float begin = turn * (TOTAL - PASS * float(uSplits + 1));
+  float now = floor(uTime / TICK) * TICK;
+  float spark = 0.0;
+  for (int i = 0; i <= uSplits; i++) {
+    // How far across its chunk this block is, in columns of the size it is about to split into.
+    float fine = exp2(float(min(i + 1, uSplits)));
+    float across = fract((floor(uv.x * GRID.x * fine) / fine - uFirst.x) / CHUNK + 1e-4);
+    float start = begin + PASS * (float(i) + across);
+    if (now < start) break;
+    color = i < uSplits ? block(uv, i + 1, cell) : sharp;
+    spark = max(0.0, 1.0 - (now - start) / FLASH) * (i < uSplits ? 1.0 : 0.35);
   }
-  return INTRO_STEPS.filter((p) => p < 1).map((p) =>
-    downscale(region, Math.max(1, Math.round(l.w * p)), Math.max(1, Math.round(l.h * p))),
-  );
+  color += (color * 0.9 + 0.03) * spark * ${INTRO_SPARK.toFixed(2)};
+  outColor = vec4(color, 1.0);
+}
+`;
+
+/** Draws the intro at any moment of it, or null where WebGL 2 is missing. */
+async function createIntro(img: HTMLImageElement, l: Layout, canvas: HTMLCanvasElement) {
+  const gl = canvas.getContext("webgl2", { antialias: false, depth: false, powerPreference: "low-power" });
+  if (!gl) return null;
+  const dpr = canvas.width / l.w;
+  const across = (l.cropW * canvas.width) / l.w / INTRO_PLACEHOLDER_COLS; // device px per block at the start
+  const top = Math.min(INTRO_MAX_SPLITS, Math.max(1, Math.ceil(Math.log2(across))));
+  const splits = Math.min(top, Math.max(1, Math.floor(Math.log2(across / (INTRO_SMALLEST * dpr)))));
+  const { naturalWidth: nw, naturalHeight: nh } = img;
+  const image = await createImageBitmap(img, nw * CROP.x, nh * CROP.y, nw * CROP.w, nh * CROP.h, {
+    resizeWidth: INTRO_PLACEHOLDER_COLS << top,
+    resizeHeight: INTRO_PLACEHOLDER_ROWS << top,
+    resizeQuality: "high",
+  });
+
+  const program = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, INTRO_VERT], [gl.FRAGMENT_SHADER, INTRO_FRAG]] as const) {
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, src);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    console.warn("TissueVeil intro:", gl.getProgramInfoLog(program));
+    return null;
+  }
+  gl.useProgram(program);
+  const corners = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(program, "aPos");
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  image.close();
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  const at = (name: string) => gl.getUniformLocation(program, name);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.uniform2f(at("uRes"), canvas.width, canvas.height);
+  gl.uniform2f(at("uOrigin"), l.cropLeft * dpr, l.cropTop * dpr);
+  gl.uniform2f(at("uSize"), l.cropW * dpr, l.cropH * dpr);
+  gl.uniform1i(at("uTop"), top);
+  gl.uniform1i(at("uSplits"), splits);
+  const block = l.cropW / INTRO_PLACEHOLDER_COLS; // CSS px
+  const first = [l.cropLeft, l.cropTop].map((start) => Math.floor(-start / block + 1e-3));
+  const chunks = [l.w - l.cropLeft, l.h - l.cropTop].map((end, i) => Math.ceil((end / block - first[i]) / INTRO_CHUNK - 1e-3));
+  gl.uniform2f(at("uFirst"), first[0], first[1]);
+  gl.uniform2f(at("uChunks"), chunks[0], chunks[1]);
+  const time = at("uTime");
+
+  return {
+    draw(ms: number) {
+      gl.uniform1f(time, ms / 1000);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+    /** Frees the image; what was last drawn stays on the canvas. */
+    destroy() {
+      gl.deleteTexture(texture);
+      gl.deleteBuffer(corners);
+      gl.deleteProgram(program);
+    },
+  };
 }
 
 /* ─────────────────────────── Component ─────────────────────────── */
@@ -390,8 +484,8 @@ type Mode = "gl" | "css" | "fade";
  * is masked with a CSS mask built from the same dither grid. With reduced
  * motion there are no waves: the heatmap just crossfades in on hover/tap.
  *
- * On load the fluorescence image resolves in pixel steps (INTRO_STEPS) on
- * an overlay canvas; the veil only wakes up once that intro has finished.
+ * On load the heatmap sharpens from huge pixels to its full resolution,
+ * chunk by chunk from left to right, on an overlay canvas; the veil only wakes up once that intro has finished.
  */
 export default function TissueVeil() {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -718,6 +812,7 @@ export default function TissueVeil() {
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
 
+    resetEntrance();
     setMode(mode);
     applyLayout();
 
@@ -725,27 +820,25 @@ export default function TissueVeil() {
     /** Intro stages 1–2: write the veil straight into the trail grid, so the sweep uses the same Bayer edge. */
     const driveIntroVeil = (now: number) => {
       const t = phase === "sweep" ? (now - sweepStart) / 1000 : 0;
-      // Front position along the diagonal (0 = top-left corner), starting just past the bottom-right corner.
-      // It travels at WAVE_SPEED, exactly like an idle wave.
-      const span = (layout.w + layout.h) * Math.SQRT1_2 + 2 * (INTRO_SWEEP_EDGE + WAVE_WOBBLE);
+      // The front travels from just past the left edge to just past the right one, at the speed of an idle wave.
+      const margin = INTRO_SWEEP_EDGE + WAVE_WOBBLE;
+      const span = layout.w + 2 * margin;
       const sweepTime = span / WAVE_SPEED;
       if (t >= INTRO_HOLD + sweepTime) {
         trail.fill(0);
         goLive();
         return;
       }
+      if (phase === "sweep" && t >= INTRO_HOLD) finishEntrance(sweepTime * 1000); // the icons and chat arrive during the sweep
       const eased = phase === "sweep" ? Math.max(0, t - INTRO_HOLD) / sweepTime : 0; // linear, like the waves
-      const front = span - INTRO_SWEEP_EDGE - WAVE_WOBBLE - span * eased;
+      const front = span * eased - margin;
       const time = now / 1000;
       const { cols, rows } = layout;
       for (let y = 0; y < rows; y++) {
         const cy = (y + 0.5) * CELL_SIZE;
+        const bend = WAVE_WOBBLE * (Math.sin(cy * 0.006 + time * 0.9) * 0.7 + Math.sin(cy * 0.017 - time * 0.7) * 0.3);
         for (let x = 0; x < cols; x++) {
-          const cx = (x + 0.5) * CELL_SIZE;
-          const across = (cx - cy) * Math.SQRT1_2;
-          const bend =
-            WAVE_WOBBLE * (Math.sin(across * 0.006 + time * 0.9) * 0.7 + Math.sin(across * 0.017 - time * 0.7) * 0.3);
-          const d = (cx + cy) * Math.SQRT1_2 + bend - front; // > 0: the front has passed (bottom-right side)
+          const d = front + bend - (x + 0.5) * CELL_SIZE; // > 0: the front has passed (left side)
           // 1 ahead of the front (heatmap), 0 behind it (fluorescence), dithered in between.
           trail[y * cols + x] = eased === 0 ? 1 : 1 - smoothstep(-INTRO_SWEEP_EDGE, INTRO_SWEEP_EDGE, d);
         }
@@ -755,6 +848,7 @@ export default function TissueVeil() {
     const goLive = () => {
       phase = "live";
       introDone = true;
+      finishEntrance();
       startWaves();
     };
 
@@ -763,7 +857,8 @@ export default function TissueVeil() {
     };
     const finishIntro = () => {
       baseImg.style.opacity = "1";
-      intro.style.display = "none";
+      if (!reduced) intro.style.transition = `opacity ${INTRO_HANDOFF_MS}ms linear`;
+      intro.style.opacity = "0";
       if (reduced) return goLive(); // reduced motion: sharp fluorescence, no sweep
       // The sharp heatmap is already showing under the overlay (veil shut); hold, then sweep.
       phase = "sweep";
@@ -771,25 +866,36 @@ export default function TissueVeil() {
       kick();
     };
 
-    /** Pixel-steps intro: blocky colour → tissue shape → sharp nuclei. */
+    /** Big blocks → sharp nuclei, one chunk after another. */
     const playIntro = async () => {
-      const frames = await buildIntroFrames(heatImg, layout);
-      if (disposed) return;
-      const ctx = intro.getContext("2d");
-      if (!ctx) return finishIntro();
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       intro.width = Math.round(layout.w * dpr);
       intro.height = Math.round(layout.h * dpr);
-      for (let i = 0; i < frames.length; i++) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(frames[i], 0, 0, intro.width, intro.height);
-        if (i === 0) baseImg.style.opacity = "1"; // sharp image waits underneath for the last step
-        await new Promise((r) => window.setTimeout(r, INTRO_STEP_MS));
+      const resolve = await createIntro(heatImg, layout, intro);
+      if (disposed) return resolve?.destroy();
+      if (resolve) {
+        // Frames only run while the page is on screen, so the intro never plays out unseen in a background tab.
+        const nextFrame = () => new Promise<number>(requestAnimationFrame);
+        let last = await nextFrame();
+        for (let t = 0; t < INTRO_MS && !disposed; ) {
+          const now = await nextFrame();
+          t = Math.min(INTRO_MS, t + Math.min(INTRO_MAX_FRAME_MS, now - last));
+          last = now;
+          resolve.draw(t);
+          setIntroProgress(t / INTRO_MS);
+        }
+        resolve.destroy();
         if (disposed) return;
       }
-      finishIntro(); // last step (100%): the real image, full resolution
+      setIntroProgress(1);
+      // The sharp heatmap is held here until the fluorescence is ready to sweep in.
+      if (await veilReady) finishIntro();
     };
 
+    // The intro needs only the small heatmap, so they start without waiting for the fluorescence.
+    whenLoaded(heatImg).then((ok) => {
+      if (ok && !disposed && !reduced) playIntro().catch(async () => (await veilReady) && finishIntro());
+    });
     whenLoaded(baseImg).then((ok) => {
       if (disposed || !ok) return;
       natW = baseImg.naturalWidth;
@@ -797,23 +903,27 @@ export default function TissueVeil() {
       applyLayout();
       if (reduced) finishIntro(); // reduced motion: straight to the sharp fluorescence
     });
-    Promise.all([whenLoaded(baseImg), whenLoaded(heatImg)]).then(async ([a, b]) => {
-      if (disposed || !a || !b) return;
+    /** Both layers loaded and drawn, with the veil shut over the heatmap. */
+    const veilReady = Promise.all([whenLoaded(baseImg), whenLoaded(heatImg)]).then(async ([a, b]) => {
+      if (disposed) return false;
+      if (!a || !b) {
+        finishEntrance(); // an image is missing, so there is nothing to wait for
+        return false;
+      }
       heatReady = true;
       if (renderer) {
         const [bt, ht] = await Promise.all([
           cropForTexture(baseImg, renderer.maxTexture),
           cropForTexture(heatImg, renderer.maxTexture),
         ]);
-        if (disposed || !renderer) return;
+        if (disposed || !renderer) return false;
         renderer.setImages(bt, ht);
         canvas.style.opacity = "1";
       }
       sampleOrange();
       startWaves();
       kick();
-      // Both layers are ready, with the veil shut over the heatmap: play the pixel intro on it.
-      if (!reduced) playIntro().catch(finishIntro);
+      return true;
     });
 
     return () => {
@@ -842,14 +952,22 @@ export default function TissueVeil() {
         alt="Fluorescence image of a tissue section; hovering reveals its gene-expression heatmap."
         draggable={false}
         decoding="async"
-        fetchPriority="high"
         className="absolute max-w-none opacity-0"
       />
       <div ref={heatLayerRef} aria-hidden className="absolute inset-0 opacity-0 [image-rendering:pixelated]">
-        <img ref={heatRef} src={HEAT_SRC} alt="" draggable={false} decoding="async" className="absolute max-w-none [image-rendering:auto]" />
+        <img ref={heatRef} src={HEAT_SRC} alt="" draggable={false} decoding="async" fetchPriority="high" className="absolute max-w-none [image-rendering:auto]" />
       </div>
       <canvas ref={canvasRef} aria-hidden className="absolute inset-0 size-full opacity-0" />
-      <canvas ref={introRef} aria-hidden className="pointer-events-none absolute inset-0 size-full bg-black" />
+      {/* Its background is the intro's first frame, so the tissue is there before any image or script loads. */}
+      <canvas
+        ref={introRef}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 size-full bg-cover [image-rendering:pixelated]"
+        style={{
+          backgroundImage: `url(${INTRO_PLACEHOLDER})`,
+          backgroundPosition: `${FOCUS.x * 100}% ${FOCUS.y * 100}%`,
+        }}
+      />
     </div>
   );
   /* eslint-enable @next/next/no-img-element */

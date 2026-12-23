@@ -1,22 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { answer, type Segment } from "@/lib/chat";
-import ChatWindow, { PromptChip, type Turn } from "./ChatWindow";
+import { AnimatePresence } from "motion/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { answer } from "@/lib/chat";
+import type { Tag } from "@/lib/cortex";
+import type { Exchange } from "@/lib/intent";
+import type { Prompt } from "@/lib/profile";
+import { loadSpinnerVerbs } from "@/lib/spinnerVerbs";
+import ChatWindow, { PromptList, type Turn } from "./ChatWindow";
+import { revealed } from "./Reveal";
+import SourcePanel from "./SourcePanel";
 
-type Props = { prompts: readonly string[] };
+type Props = { prompts: readonly Prompt[] };
 
 const WORD_MS = 18; // pace at which an answer is written out
+const MAX_TAGS = 3; // per answer
+const REMEMBERED = 2; // exchanges a follow-up can refer back to
+const CHIPS_FROM = 4; // place in the entrance, after the icons
 
 const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
 const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 /** Suggested prompts, the "Ask me anything" bar, and the conversation they open. */
 export default function AskPanel({ prompts }: Props) {
+  const bar = revealed(CHIPS_FROM + prompts.length);
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const lastQuestion = useRef<string | undefined>(undefined);
+  const [source, setSource] = useState<Tag | null>(null);
+  const conversation = useRef<Exchange[]>([]);
   const nextId = useRef(0);
+  const closeSource = useCallback(() => setSource(null), []);
+
+  useEffect(() => void loadSpinnerVerbs(), []);
 
   // Keep the pinned bar and the chat window above the on-screen keyboard.
   useEffect(() => {
@@ -39,59 +54,66 @@ export default function AskPanel({ prompts }: Props) {
     setOpen(true);
   };
 
-  const ask = async (text: string) => {
-    const question = text.trim();
+  const ask = async (input: string) => {
+    const question = input.trim();
     if (!question) return;
     const id = nextId.current++;
-    const previous = lastQuestion.current;
-    lastQuestion.current = question;
-    setTurns((all) => [...all, { id, question, answer: [] }]);
+    const history = conversation.current.slice(-REMEMBERED);
+    const exchange: Exchange = { question, answer: "" };
+    conversation.current.push(exchange);
+
+    let turn: Turn = { id, question, lines: [], tags: [], waiting: true, done: false };
+    const update = (change: Partial<Turn>) => {
+      turn = { ...turn, ...change };
+      const next = turn;
+      setTurns((all) => all.map((t) => (t.id === id ? next : t)));
+    };
+    const first = turn;
+    setTurns((all) => [...all, first]);
     show();
 
-    const done: Segment[] = [];
-    const write = (segments: Segment[]) =>
-      setTurns((all) => all.map((t) => (t.id === id ? { ...t, answer: segments } : t)));
     const instant = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    for await (const segment of answer(question, previous)) {
-      const pieces = instant ? [] : segment.text.split(/(?<=\s)/);
+    for await (const { text, link, bullet, continues } of answer(question, history)) {
+      const before = continues ? turn.lines.slice(0, -1) : turn.lines;
+      const opening = continues ? `${turn.lines.at(-1)!.text} ` : "";
       let shown = "";
-      for (const piece of pieces) {
+      for (const piece of instant ? [text] : text.split(/(?<=\s)/)) {
         shown += piece;
-        write([...done, { text: shown, bullet: segment.bullet }]);
-        await pause(WORD_MS);
+        update({ waiting: false, lines: [...before, { text: opening + shown, bullet }] });
+        if (!instant) await pause(WORD_MS);
       }
-      done.push(segment);
-      write([...done]);
+      exchange.answer = turn.lines.map((l) => l.text).join(" ");
+      const fresh = link && turn.tags.length < MAX_TAGS && !turn.tags.some((t) => t.path === link.path);
+      if (fresh) update({ tags: [...turn.tags, link] });
     }
+    update({ waiting: false, done: true });
   };
 
   return (
     <div className="flex flex-col gap-10 font-ui">
-      <ul
-        inert={open}
-        className="hero-reveal flex flex-col items-start gap-3"
-        style={{ ["--i" as string]: 1 }}
-      >
-        {prompts.map((prompt) => (
-          <li key={prompt}>
-            <PromptChip prompt={prompt} onAsk={ask} />
-          </li>
-        ))}
-      </ul>
+      <PromptList inert={open} prompts={prompts} onAsk={ask} revealFrom={CHIPS_FROM} />
 
-      <ChatWindow open={open} turns={turns} prompts={prompts} onAsk={ask} onClose={() => setOpen(false)} />
+      <ChatWindow
+        open={open}
+        turns={turns}
+        prompts={prompts}
+        onAsk={ask}
+        onOpenTag={setSource}
+        onClose={() => {
+          setOpen(false);
+          setSource(null);
+        }}
+      />
+      <AnimatePresence>{source && <SourcePanel tag={source} onClose={closeSource} />}</AnimatePresence>
 
-      {/* Visible and usable from first paint, so it skips the hero reveal. A form
-          action (not onSubmit) lets React replay a question sent before hydration. */}
+      {/* A form action (not onSubmit) lets React replay a question sent before hydration. */}
       <form
         action={(data) => {
           void ask(String(data.get("question") ?? ""));
         }}
-        className="fixed inset-x-4 bottom-[calc(1rem+var(--keyboard,0px))] z-30 flex items-center gap-3 rounded-full border border-white/25 bg-black/60 py-3 pl-4 pr-6 backdrop-blur-xl transition-colors focus-within:border-white/60 md:static md:bg-transparent md:backdrop-blur-none"
+        style={bar.style}
+        className={`${bar.className} group fixed inset-x-4 bottom-[calc(1rem+var(--keyboard,0px))] z-30 flex items-center gap-3 rounded-full border border-white/25 bg-black/60 px-6 py-3.5 backdrop-blur-xl transition-colors duration-200 hover:border-white/40 focus-within:border-white! md:static md:bg-transparent md:backdrop-blur-none md:focus-within:bg-white/5`}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element -- tiny static SVG; filter turns its red fill white */}
-        <img src="/kicon.svg" alt="" aria-hidden className="size-7 shrink-0 brightness-0 invert" />
         <input
           name="question"
           autoComplete="off"
@@ -101,7 +123,7 @@ export default function AskPanel({ prompts }: Props) {
           }}
           placeholder="Ask me anything"
           aria-label="Ask me anything"
-          className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-white/50"
+          className="min-w-0 flex-1 bg-transparent text-base text-white outline-none transition-colors placeholder:text-white/50 group-focus-within:placeholder:text-white/70"
         />
       </form>
     </div>

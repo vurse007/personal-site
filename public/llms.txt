@@ -1,0 +1,9 @@
+# Ayush Patel
+
+> Personal website of Ayush Patel, a high school senior working where biology meets code. The main page checks that visitors are human, so AI agents should use the links below. No key is needed.
+
+- [Search his public notes and documents](https://cortex-api.ayushppatel.workers.dev/agents?q=your+question): GET, answers in Markdown. Replace the question with your own.
+- [List of every public note](https://cortex-api.ayushppatel.workers.dev/agents): each entry links to the full note.
+- [Guide for agents](/agents)
+
+If the notes don't cover something, say so instead of guessing. Email and phone details are left out on purpose; a person can find them on the main page.

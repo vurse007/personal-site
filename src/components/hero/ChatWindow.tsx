@@ -1,175 +1,199 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { Segment } from "@/lib/chat";
-import { fetchNote, noteBlocks, type Block, type Source } from "@/lib/cortex";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { useEffect, useRef } from "react";
+import { revealed } from "./Reveal";
+import type { Tag } from "@/lib/cortex";
+import type { Prompt } from "@/lib/profile";
+import { useSmoothScroll } from "@/lib/useSmoothScroll";
+import { cn } from "@/lib/utils";
+import ScrambleWord from "./ScrambleWord";
+import TagFan from "./TagFan";
+import ThinkingLine from "./ThinkingLine";
 
-export type Turn = { id: number; question: string; answer: Segment[] };
+export type Turn = {
+  id: number;
+  question: string;
+  lines: { text: string; bullet: boolean }[];
+  tags: Tag[];
+  waiting: boolean; // until the first word arrives
+  done: boolean;
+};
 
 type Props = {
   open: boolean;
   turns: Turn[];
-  prompts: readonly string[];
+  prompts: readonly Prompt[];
   onAsk: (question: string) => void;
+  onOpenTag: (tag: Tag) => void;
   onClose: () => void;
 };
 
-const quiet =
-  "text-white/60 transition-colors hover:text-white focus-visible:text-white focus-visible:outline-none focus-visible:underline";
+export const quietButton =
+  "text-white/60 transition-colors hover:text-white focus-visible:text-white focus-visible:underline focus-visible:outline-none";
+
+const LET_GO_MS = 400; // after the reader pulls away, how long before reaching the end counts as coming back
+const EASE = [0.22, 1, 0.36, 1] as const;
+const rise = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35, ease: EASE } };
 
 /**
  * The conversation. On phones it is a glass window over the tissue; from md
- * up it fills the right column above the ask bar.
+ * up it fills the right column above the ask bar. It stays mounted so that
+ * opening it is only a crossfade with the bio.
  */
-export default function ChatWindow({ open, turns, prompts, onAsk, onClose }: Props) {
-  const [note, setNote] = useState<Source | null>(null);
+export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onClose }: Props) {
   const logRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true); // follow new text unless the reader has scrolled up
+  const lastTop = useRef(0);
+  const movedUpAt = useRef(-Infinity);
+  const scrollToEnd = useSmoothScroll(logRef, open);
 
-  useEffect(() => {
-    const log = logRef.current;
-    if (log && pinned.current) log.scrollTop = log.scrollHeight;
-  }, [turns, open, note]);
+  // At once, before the scroll itself: the next word would otherwise pull the reader straight back.
+  const letGo = (at: number) => {
+    pinned.current = false;
+    movedUpAt.current = at;
+  };
 
-  // A new question always brings the reader back to the conversation.
   const latest = turns.at(-1)?.id;
-  const [seen, setSeen] = useState(latest);
-  if (latest !== seen) {
-    setSeen(latest);
-    setNote(null);
-  }
   useEffect(() => {
-    pinned.current = true;
+    pinned.current = true; // a new question always brings the reader back down
   }, [latest]);
-
-  if (!open) return null;
+  useEffect(() => {
+    if (pinned.current) scrollToEnd();
+  }, [turns, open, scrollToEnd]);
 
   return (
-    <section
-      aria-label="Chat"
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        if (note) setNote(null);
-        else onClose();
-      }}
-      className="fixed inset-x-4 bottom-[calc(5.5rem+var(--keyboard,0px))] top-4 z-20 flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/55 px-5 pb-5 pt-4 backdrop-blur-xl md:absolute md:inset-x-0 md:bottom-[8.5rem] md:top-0 md:rounded-none md:border-0 md:bg-black md:px-14 md:pb-0 md:pt-8 md:backdrop-blur-none"
-    >
-      <div className="flex shrink-0 justify-between pb-4 text-sm">
-        {note ? (
-          <button type="button" onClick={() => setNote(null)} className={quiet}>
-            Back
-          </button>
-        ) : (
-          <span />
-        )}
-        <button type="button" onClick={onClose} className={quiet}>
-          Close
-        </button>
-      </div>
-
-      {note && <NoteView key={note.path} source={note} />}
-
-      <div
-        ref={logRef}
-        role="log"
-        aria-label="Conversation"
-        hidden={!!note}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    <MotionConfig reducedMotion="user">
+      <section
+        aria-label="Chat"
+        inert={!open}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
         }}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none]"
-      >
-        {turns.length === 0 && (
-          <ul className="flex flex-col items-start gap-3">
-            {prompts.map((p) => (
-              <li key={p}>
-                <PromptChip prompt={p} onAsk={onAsk} />
-              </li>
-            ))}
-          </ul>
+        className={cn(
+          "fixed inset-x-4 bottom-[calc(5.5rem+var(--keyboard,0px))] top-4 z-20 flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/55 px-5 pb-5 pt-4 backdrop-blur-xl transition-[opacity,visibility] duration-300 ease-out md:absolute md:inset-x-0 md:bottom-[8.5rem] md:top-0 md:rounded-none md:border-0 md:bg-black md:px-14 md:pb-0 md:pt-8 md:backdrop-blur-none",
+          !open && "invisible opacity-0",
         )}
-        <div className="flex flex-col gap-8">
-          {turns.map((turn) => (
-            <article key={turn.id} className="flex flex-col gap-3">
-              <p className="max-w-[85%] self-end rounded-3xl border border-white/20 px-4 py-1.5 text-[0.92rem] text-white/80 [overflow-wrap:anywhere]">
-                {turn.question}
-              </p>
-              <div className="flex flex-col gap-2.5 text-[0.95rem] leading-relaxed text-white/90">
-                {turn.answer.map((s, i) => (
-                  <p key={i} className={s.bullet ? "relative pl-4 before:absolute before:left-0 before:content-['–']" : ""}>
-                    {s.text}
-                    {s.source && <Citation source={s.source} onOpen={setNote} />}
-                  </p>
-                ))}
-              </div>
-            </article>
-          ))}
+      >
+        <div className="flex shrink-0 justify-end pb-4 text-sm">
+          <button type="button" onClick={onClose} className={quietButton}>
+            Close
+          </button>
         </div>
-      </div>
-    </section>
+
+        <div
+          ref={logRef}
+          role="log"
+          aria-label="Conversation"
+          onWheel={(e) => {
+            const el = e.currentTarget;
+            if (e.deltaY < 0) letGo(e.timeStamp);
+            // Heading for the end is enough: more text may arrive before the glide gets there.
+            else if (el.scrollHeight - el.scrollTop - el.clientHeight - e.deltaY < 48) pinned.current = true;
+          }}
+          onTouchMove={(e) => letGo(e.timeStamp)}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+            // Only the reader moves it up; gliding down to new text must not count as leaving the end.
+            if (el.scrollTop < lastTop.current && left > 1) pinned.current = false;
+            else if (left < 48 && e.timeStamp - movedUpAt.current > LET_GO_MS) pinned.current = true;
+            lastTop.current = el.scrollTop;
+          }}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-0.5 [scrollbar-width:none]"
+        >
+          {/* The padding keeps the end of the chat clear of the ask bar; scrolled up, text runs right down to it. */}
+          <div className="flex flex-col gap-12 pb-8 md:pb-20">
+            {turns.length === 0 && <PromptList prompts={prompts} onAsk={onAsk} />}
+            {turns.map((turn) => (
+              <article key={turn.id} className="flex flex-col gap-7">
+                <motion.p
+                  {...rise}
+                  className="max-w-[85%] self-end rounded-3xl border border-white/20 px-4 py-1.5 text-[0.92rem] text-white/80 [overflow-wrap:anywhere]"
+                >
+                  {turn.question}
+                </motion.p>
+                <Answer turn={turn} onOpenTag={onOpenTag} />
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+    </MotionConfig>
   );
 }
 
-export function PromptChip({ prompt, onAsk }: { prompt: string; onAsk: (question: string) => void }) {
+/** The thinking line and the answer share one grid cell, so one fades into the other in place. */
+function Answer({ turn, onOpenTag }: { turn: Turn; onOpenTag: (tag: Tag) => void }) {
+  return (
+    <div className="grid min-h-[1.625em] text-[0.95rem] leading-relaxed text-white/90 *:[grid-area:1/1]">
+      <AnimatePresence>
+        {turn.waiting && (
+          <motion.div
+            key="thinking"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: EASE, delay: 0.1 } }}
+            exit={{ opacity: 0, transition: { duration: 0.2 } }}
+            className="h-[1.625em]"
+          >
+            <ThinkingLine />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {turn.lines.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.25 }}
+          className="flex min-w-0 flex-col gap-2.5"
+        >
+          {turn.lines.map((line, i) => (
+            <p key={i} className={line.bullet ? "relative pl-4 before:absolute before:left-0 before:content-['–']" : ""}>
+              {turn.done ? line.text : line.text.split(/(\s+)/).map((word, w) => (word.trim() ? <ScrambleWord key={w} text={word} /> : word))}
+              {!turn.done && i === turn.lines.length - 1 && (
+                <span
+                  aria-hidden
+                  className="absolute ml-0.5 mt-[0.28em] h-[1.05em] w-0.5 bg-white/80 motion-safe:animate-pulse"
+                />
+              )}
+            </p>
+          ))}
+          {turn.done && turn.tags.length > 0 && <TagFan tags={turn.tags} onOpen={onOpenTag} />}
+        </motion.div>
+      )}
+    </div>
+  );
+}
+
+type PromptListProps = { prompts: readonly Prompt[]; onAsk: (question: string) => void; inert?: boolean; revealFrom?: number };
+
+export function PromptList({ prompts, onAsk, inert, revealFrom }: PromptListProps) {
+  return (
+    <ul inert={inert} className="flex flex-col items-start gap-3">
+      {prompts.map(({ text, phone }, i) => (
+        <li key={text} {...(revealFrom !== undefined && revealed(revealFrom + i))}>
+          {phone && (
+            <div className="md:hidden">
+              <PromptChip prompt={phone} onAsk={onAsk} />
+            </div>
+          )}
+          <div className={phone && "max-md:hidden"}>
+            <PromptChip prompt={text} onAsk={onAsk} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PromptChip({ prompt, onAsk }: { prompt: string; onAsk: (question: string) => void }) {
   return (
     <button
       type="button"
       onClick={() => onAsk(prompt)}
-      className="rounded-full border border-white/20 px-4 py-1.5 text-left text-[0.92rem] text-white/70 transition-colors hover:border-white/50 hover:text-white focus-visible:border-white/70 focus-visible:text-white focus-visible:outline-none"
+      className="rounded-full border border-white/20 px-4 py-1.5 text-left text-[0.92rem] text-white/70 transition hover:-translate-y-0.5 hover:border-white/50 hover:text-white focus-visible:border-white/70 focus-visible:text-white focus-visible:outline-none motion-reduce:hover:translate-y-0"
     >
       {prompt}
     </button>
-  );
-}
-
-function Citation({ source, onOpen }: { source: Source; onOpen: (source: Source) => void }) {
-  return (
-    <button
-      type="button"
-      title={source.path}
-      aria-label={`Open source note: ${source.title}`}
-      onClick={() => onOpen(source)}
-      className="ml-1.5 inline-block rounded-full border border-white/20 px-2 text-left align-baseline text-[0.72rem] leading-5 text-white/60 transition-colors hover:border-white/50 hover:text-white focus-visible:border-white/70 focus-visible:text-white focus-visible:outline-none"
-    >
-      {source.title}
-    </button>
-  );
-}
-
-function NoteView({ source }: { source: Source }) {
-  const [blocks, setBlocks] = useState<Block[]>([]);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let gone = false;
-    fetchNote(source.path).then(
-      (note) => !gone && setBlocks(noteBlocks(note.content)),
-      () => !gone && setFailed(true),
-    );
-    return () => {
-      gone = true;
-    };
-  }, [source.path]);
-
-  return (
-    <article className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain text-[0.95rem] leading-relaxed text-white/85 [scrollbar-width:none]">
-      <header>
-        <h2 className="text-lg text-white">{source.title}</h2>
-        <p className="text-xs text-white/50 [overflow-wrap:anywhere]">{source.path}</p>
-      </header>
-      {failed && <p>This note can’t be opened right now.</p>}
-      {blocks.map((b, i) =>
-        b.kind === "heading" ? (
-          <h3 key={i} className="pt-3 text-white">
-            {b.text}
-          </h3>
-        ) : (
-          <p key={i} className={b.kind === "bullet" ? "relative pl-4 before:absolute before:left-0 before:content-['–']" : ""}>
-            {b.text}
-          </p>
-        ),
-      )}
-    </article>
   );
 }

@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# converted browser models (1.3 GB); they are hosted on Hugging Face, not in git
+/backup-models/

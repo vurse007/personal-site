@@ -1,0 +1,61 @@
+import { linksIn, plain, readNote, type Tag } from "./cortex";
+import { oneTypoApart, terms } from "./retrieval";
+
+/**
+ * Written answers to the conversation starters, and to the same questions put
+ * another way. The words are not here: they are in a note in Cortex, one
+ * answer under each heading, so they can be changed without touching the site.
+ * If the note can't be read, the question is answered like any other.
+ */
+const NOTE = "03 Memory/Long-Term/Brainstem/Website Answers.md";
+
+type Line = { text: string; bullet: boolean; link: Tag | null };
+type Written = { topics: Set<string>; lines: Line[] };
+
+/** The note's answers, by their headings in lower case. */
+export function readAnswers(note: string): Map<string, Written> {
+  const answers = new Map<string, Written>();
+  for (const section of note.split(/^## +/m).slice(1)) {
+    const [heading, ...rows] = section.split(/\r?\n/).map((row) => row.trim());
+    if (/^links$/i.test(heading)) continue;
+    const written: Written = { topics: new Set(), lines: [] };
+    for (const row of rows.filter(Boolean)) {
+      const [, label, value] = /^(asked about|link):\s*(.*)$/i.exec(row) ?? [];
+      if (/^asked/i.test(label ?? "")) written.topics = new Set(terms(value));
+      else if (label) {
+        const last = written.lines.at(-1);
+        if (last) last.link = linksIn(value)[0] ?? null;
+      } else written.lines.push({ text: plain(row.replace(/^[-*]\s+/, "")), bullet: /^[-*]\s/.test(row), link: null });
+    }
+    if (written.lines.length) answers.set(heading.toLowerCase(), written);
+  }
+  return answers;
+}
+
+let loading: Promise<Map<string, Written>> | null = null;
+
+/** Fetches the answers once per page view. Called early, so a starter answers at once. */
+export function loadAnswers(): Promise<Map<string, Written>> {
+  loading ??= readNote(NOTE)
+    .then(readAnswers)
+    .catch(() => {
+      loading = null; // try again with the next question
+      return new Map();
+    });
+  return loading;
+}
+
+const ABOUT_IMAGE =
+  /\b(am i|are we|i[’']?m) looking at\b|\bon the (left|screen)\b|\b(this|that|the) (tissue )?(image|picture|heat ?map|animation|visual)\b/i;
+
+export async function writtenAnswer(question: string): Promise<Line[] | null> {
+  const answers = await loadAnswers();
+  const under = (heading: string) => answers.get(heading)?.lines ?? null;
+  if (ABOUT_IMAGE.test(question)) return under("the image");
+  const asked = terms(question);
+  if (!asked.length && /\b(made|make|making|working on|worked on)\b/i.test(question)) return under("projects");
+  if (!asked.length) return /\b(who|about (ayush|him|you|yourself))\b/i.test(question) ? under("about") : null;
+  const covers = ({ topics }: Written) =>
+    asked.every((t) => topics.has(t) || (t.length > 4 && [...topics].some((known) => oneTypoApart(known, t))));
+  return [...answers.values()].find(covers)?.lines ?? null;
+}
