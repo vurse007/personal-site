@@ -22,7 +22,7 @@ const REVEAL_CORE = 0.45; // inner fraction of the radius that is fully revealed
 const LINGER_TIME = 1.2; // s for a revealed cell to knit back to fluorescence
 const TAP_STRENGTH = 1.6; // touch reveals last LINGER_TIME × this
 
-// Idle waves: every so often one diagonal wave sweeps from the bottom-right corner to the top-left.
+// Idle waves: every so often one wave sweeps across from left to right, the way the intro went.
 const WAVE_SPEED = 420; // sweep speed (CSS px/s)
 const WAVE_STRENGTH = 0.9; // crest strength, 0–1 (share of cells the crest flips)
 const WAVE_INTERVAL = 8; // s of calm between sweeps (average)
@@ -31,7 +31,7 @@ const WAVE_FIRST_DELAY = 6; // s after the intro sweep finishes before the first
 const WAVE_THINKING_INTERVAL = 0.6; // s between sweeps while setVeilThinking(true)
 const WAVE_HOVER_QUIET = 2; // s after the cursor unveil has fully knit back before a wave may start
 const WAVE_FADE_OUT = 0.35; // s for a wave already on screen to fade away when the cursor arrives
-const WAVE_LEAD = 80; // CSS px, dithered leading edge (toward top-left)
+const WAVE_LEAD = 80; // CSS px, dithered leading edge (its right side)
 const WAVE_TAIL = 700; // CSS px, the wake that fades out behind the crest
 const WAVE_WOBBLE = 45; // CSS px the front bends, so it isn't a ruler-straight line
 
@@ -56,16 +56,16 @@ const MAX_DPR = 2;
 
 /* ───────────────────── Shared math (CPU + GPU) ───────────────────── */
 
+/** How far the front leans ahead (CSS px) at height `y`. The intro's sweep bends the same way. */
+const waveBend = (y: number, t: number) =>
+  WAVE_WOBBLE * (Math.sin(y * 0.006 + t * 0.9) * 0.7 + Math.sin(y * 0.017 - t * 0.7) * 0.3);
+
 /**
- * One diagonal wave; GLSL `wave()` below is the same formula.
- * `front` is the crest's distance from the top-left corner along the diagonal
- * (it shrinks as the wave sweeps); `t` (s) only animates the bend.
+ * One wave; GLSL `wave()` below is the same formula. `front` is the crest's
+ * distance from the left edge; `t` (s) only animates the bend.
  */
 function wave(x: number, y: number, front: number, t: number) {
-  const along = (x + y) * Math.SQRT1_2; // 0 at top-left, grows toward bottom-right
-  const across = (x - y) * Math.SQRT1_2;
-  const bend = WAVE_WOBBLE * (Math.sin(across * 0.006 + t * 0.9) * 0.7 + Math.sin(across * 0.017 - t * 0.7) * 0.3);
-  const d = along + bend - front; // < 0 ahead of the crest, > 0 in its wake
+  const d = front + waveBend(y, t) - x; // < 0 ahead of the crest, > 0 in its wake
   return d < 0 ? 1 - smoothstep(0, WAVE_LEAD, -d) : 1 - smoothstep(0, WAVE_TAIL, d);
 }
 
@@ -113,10 +113,8 @@ float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
 float hash(vec2 c) { return fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453); }
 
 float wave(vec2 p, float front, float t) {
-  float along = (p.x + p.y) * 0.70710678;
-  float across = (p.x - p.y) * 0.70710678;
-  float bend = WOBBLE * (sin(across * 0.006 + t * 0.9) * 0.7 + sin(across * 0.017 - t * 0.7) * 0.3);
-  float d = along + bend - front;
+  float bend = WOBBLE * (sin(p.y * 0.006 + t * 0.9) * 0.7 + sin(p.y * 0.017 - t * 0.7) * 0.3);
+  float d = front + bend - p.x;
   return d < 0.0 ? 1.0 - smoothstep(0.0, LEAD, -d) : 1.0 - smoothstep(0.0, TAIL, d);
 }
 
@@ -474,7 +472,7 @@ type Mode = "gl" | "css" | "fade";
 /**
  * Two pixel-aligned layers of the same tissue section: fluorescence below,
  * an expression heatmap above. A dithered veil decides, cell by cell, which
- * one shows: every few seconds a diagonal wave sweeps heatmap across on its own, and the cursor
+ * one shows: every few seconds a wave sweeps heatmap across from left to right on its own, and the cursor
  * (or a tap) burns a pixelated hole that knits back after LINGER_TIME.
  *
  * WebGL draws both layers in one shader. Without WebGL the heatmap <img>
@@ -685,13 +683,13 @@ export default function TissueVeil() {
       if (!sweeping && now >= nextSweepAt && quiet) {
         sweeping = true;
         waveFade = 1;
-        front = (layout.w + layout.h) * Math.SQRT1_2 + WAVE_LEAD + WAVE_WOBBLE; // just off the bottom-right corner
+        front = -WAVE_LEAD - WAVE_WOBBLE; // just off the left edge
       }
       if (sweeping) {
-        front -= dt * WAVE_SPEED;
+        front += dt * WAVE_SPEED;
         if (unveiling) waveFade = Math.max(0, waveFade - dt / WAVE_FADE_OUT);
-        if (front < -WAVE_TAIL - WAVE_WOBBLE || waveFade === 0) {
-          sweeping = false; // wake has left the top-left corner
+        if (front > layout.w + WAVE_TAIL + WAVE_WOBBLE || waveFade === 0) {
+          sweeping = false; // wake has left the right edge
           const jitter = 1 + (Math.random() * 2 - 1) * WAVE_INTERVAL_JITTER;
           scheduleSweep(now, thinking ? WAVE_THINKING_INTERVAL : WAVE_INTERVAL * jitter);
         }
@@ -833,7 +831,7 @@ export default function TissueVeil() {
       const { cols, rows } = layout;
       for (let y = 0; y < rows; y++) {
         const cy = (y + 0.5) * CELL_SIZE;
-        const bend = WAVE_WOBBLE * (Math.sin(cy * 0.006 + time * 0.9) * 0.7 + Math.sin(cy * 0.017 - time * 0.7) * 0.3);
+        const bend = waveBend(cy, time);
         for (let x = 0; x < cols; x++) {
           const d = front + bend - (x + 0.5) * CELL_SIZE; // > 0: the front has passed (left side)
           // 1 ahead of the front (heatmap), 0 behind it (fluorescence), dithered in between.
