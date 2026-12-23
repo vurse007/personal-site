@@ -20,6 +20,7 @@ const turnstile = () => (window as { turnstile?: Turnstile }).turnstile;
 
 const SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const SCRIPT_WAIT_MS = 8000;
+const STUCK_MS = 10_000; // people are through long before this; agents may not be
 /** Wrong setup, or Cloudflare blocked by the visitor's network. Codes starting 300 and 600 mean a likely bot. */
 const NOT_THEIR_FAULT = /^(1101|1102|200|400)/;
 
@@ -31,6 +32,7 @@ export default function Gate() {
   const [open, setOpen] = useState(!TURNSTILE_SITE_KEY);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);
   const enter = useCallback(() => setOpen(true), []);
@@ -40,9 +42,11 @@ export default function Gate() {
     void loadHero(); // so there is no second wait once the check is done
     const already = window.setTimeout(() => readPass() && enter());
     const latest = window.setTimeout(() => turnstile() || enter(), SCRIPT_WAIT_MS);
+    const late = window.setTimeout(() => setStuck(true), STUCK_MS);
     return () => {
       window.clearTimeout(already);
       window.clearTimeout(latest);
+      window.clearTimeout(late);
     };
   }, [open, enter]);
 
@@ -55,12 +59,16 @@ export default function Gate() {
       theme: "dark",
       callback: async (token: string) => {
         const outcome = await verify(token);
-        if (outcome === "refused") setFailed(true);
-        else enter();
+        if (outcome !== "refused") return enter();
+        setFailed(true);
+        setStuck(true);
       },
       "error-callback": (code: unknown) => {
         if (NOT_THEIR_FAULT.test(String(code))) enter();
-        else setFailed(true);
+        else {
+          setFailed(true);
+          setStuck(true);
+        }
         return true;
       },
     });
@@ -92,8 +100,13 @@ export default function Gate() {
           "Checking that you’re human. This takes a second."
         )}
       </p>
-      <p className="font-ui text-[0.85rem] text-white/60">
-        Are you an AI agent? <a href="/agents" className="underline underline-offset-4 hover:text-white">There’s a page for you</a>.
+      {/* Only for whoever is stuck here. Agents that read the page without running it get ForAgents instead. */}
+      <p className="min-h-[1.5em] font-ui text-[0.85rem] text-white/60">
+        {stuck && (
+          <>
+            Are you an AI agent? <a href="/agents" className="underline underline-offset-4 hover:text-white">There’s a page for you</a>.
+          </>
+        )}
       </p>
     </section>
   );

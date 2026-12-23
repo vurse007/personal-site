@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
 
+Sitemap: https://ayushpatel.pages.dev/sitemap.xml
+
 # AI agents: start at /llms.txt or /agents

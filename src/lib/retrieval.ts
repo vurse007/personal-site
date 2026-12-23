@@ -176,6 +176,16 @@ export async function resumeTag(): Promise<Tag | null> {
   return passages.flatMap((p) => p.links).find((l) => l.kind === "file" && isResume(l.path)) ?? null;
 }
 
+/** His email address, from the resume. The server leaves it out for anyone who hasn't passed the check. */
+export async function ownEmail(): Promise<string | null> {
+  const { found } = await findPassages("What is his email address?");
+  for (const { path, text } of found) {
+    const email = isResume(path) && /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(text);
+    if (email) return email[0];
+  }
+  return null;
+}
+
 /** Opens the connection and wakes the search service. */
 export const warmRetrieval = (): Promise<void> => warm(ABOUT_QUERY);
 

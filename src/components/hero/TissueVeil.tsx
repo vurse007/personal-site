@@ -42,8 +42,6 @@ const INTRO_CHUNK = 4; // the placeholder's blocks along each side of a chunk
 const INTRO_SMALLEST = 5; // CSS px; blocks stop splitting about here and go straight to sharp, as finer ones only shimmer
 const INTRO_PASS = 0.12; // s one pass takes to cross a chunk
 const INTRO_TICK = 0.03; // s between updates, so pixels land in batches, like work being finished
-const INTRO_FLASH = 0.12; // s a block stays lit after it splits
-const INTRO_SPARK = 0.6; // how much a block lights up as it splits
 const INTRO_HANDOFF_MS = 250; // crossfade from the intro to the veil's own drawing of the same image
 const INTRO_MAX_FRAME_MS = 50; // after a stall the intro carries on from where it was instead of skipping ahead
 // Second stage: the sharp heatmap holds, then the veil sweeps open onto the fluorescence the way the
@@ -342,7 +340,8 @@ void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
 /**
  * The image is a texture whose mip levels are exactly the block sizes, so a
  * block's colour is one lookup. Each pixel follows its own block down through
- * the sizes, for as many splits as that block's clock allows.
+ * the sizes, for as many splits as that block's clock allows. Blocks average
+ * light, not sRGB values, so one is exactly as bright as the detail replacing it.
  */
 const INTRO_FRAG = `#version 300 es
 precision highp float;
@@ -361,8 +360,7 @@ const vec2 GRID = vec2(${INTRO_PLACEHOLDER_COLS}.0, ${INTRO_PLACEHOLDER_ROWS}.0)
 const float CHUNK = ${INTRO_CHUNK.toFixed(1)};
 const float PASS = ${INTRO_PASS.toFixed(3)};
 const float TICK = ${INTRO_TICK.toFixed(3)};
-const float FLASH = ${INTRO_FLASH.toFixed(3)};
-const float TOTAL = ${(INTRO_MS / 1000 - INTRO_FLASH - INTRO_TICK).toFixed(3)};
+const float TOTAL = ${(INTRO_MS / 1000 - INTRO_TICK).toFixed(3)};
 
 vec3 block(vec2 uv, int splits, out vec2 cell) {
   vec2 grid = GRID * exp2(float(splits));
@@ -381,7 +379,6 @@ void main() {
   float turn = (chunk.x * uChunks.y + chunk.y) / max(1.0, uChunks.x * uChunks.y - 1.0);
   float begin = turn * (TOTAL - PASS * float(uSplits + 1));
   float now = floor(uTime / TICK) * TICK;
-  float spark = 0.0;
   for (int i = 0; i <= uSplits; i++) {
     // How far across its chunk this block is, in columns of the size it is about to split into.
     float fine = exp2(float(min(i + 1, uSplits)));
@@ -389,9 +386,9 @@ void main() {
     float start = begin + PASS * (float(i) + across);
     if (now < start) break;
     color = i < uSplits ? block(uv, i + 1, cell) : sharp;
-    spark = max(0.0, 1.0 - (now - start) / FLASH) * (i < uSplits ? 1.0 : 0.35);
   }
-  color += (color * 0.9 + 0.03) * spark * ${INTRO_SPARK.toFixed(2)};
+  // The texture is read as light; back to sRGB for the screen.
+  color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
   outColor = vec4(color, 1.0);
 }
 `;
@@ -435,7 +432,7 @@ async function createIntro(img: HTMLImageElement, l: Layout, canvas: HTMLCanvasE
 
   const texture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, image); // sRGB, so the mip levels average light
   image.close();
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);

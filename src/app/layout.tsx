@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Inter, Newsreader } from "next/font/google";
+import { profile, SITE_URL } from "@/lib/profile";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -26,9 +27,16 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Ayush Patel",
-  description: "Personal website",
+  metadataBase: new URL(SITE_URL),
+  title: profile.name,
+  description: profile.tagline,
+  authors: [{ name: profile.name, url: SITE_URL }],
+  // The picture for both is opengraph-image.jpg in this folder.
+  openGraph: { type: "website", url: "/", siteName: profile.name, title: profile.name, description: profile.tagline, locale: "en_US" },
+  twitter: { card: "summary_large_image", title: profile.name, description: profile.tagline },
 };
+
+export const viewport: Viewport = { themeColor: "#000000", colorScheme: "dark" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

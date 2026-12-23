@@ -10,6 +10,16 @@ import { keepPass, readPass } from "./pass";
 export const CORTEX_URL = process.env.NEXT_PUBLIC_CORTEX_URL ?? "https://cortex-api.ayushppatel.workers.dev";
 const CORTEX_READ_KEY = "iDrf42_rTpYxMH255scBEYYSEfj7Fj42LS1DcuW0jRs";
 
+/** Public notes in Markdown for AI agents: no key, no contact details. */
+export const AGENTS_URL = `${CORTEX_URL}/agents`;
+/** Ready-made searches, as many agents can only open links they are shown. */
+export const AGENT_SEARCHES = [
+  ["His research", "What does Ayush research"],
+  ["His projects", "What projects has Ayush built"],
+  ["His awards", "What awards has Ayush won"],
+  ["What he does for fun", "What does Ayush do for fun"],
+].map(([label, question]) => ({ label, url: `${AGENTS_URL}?q=${question.replaceAll(" ", "+")}` }));
+
 /** Contact details come only with a pass (see lib/pass.ts). */
 function headers(): Record<string, string> {
   const pass = readPass();

@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence } from "motion/react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Tag } from "@/lib/cortex";
+import { readPass } from "@/lib/pass";
 import type { ProfileLink } from "@/lib/profile";
-import { resumeTag } from "@/lib/retrieval";
+import { ownEmail, resumeTag } from "@/lib/retrieval";
 import { revealed } from "./Reveal";
 import SourcePanel from "./SourcePanel";
 
@@ -42,25 +43,33 @@ const style =
 export default function ProfileLinks({ links }: { links: readonly ProfileLink[] }) {
   const [resume, setResume] = useState<Tag | null>(null);
   const close = useCallback(() => setResume(null), []);
+  const [email, setEmail] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (readPass()) ownEmail().then(setEmail, () => {});
+  }, []);
 
   return (
     <>
       {/* Negative margins, so spacing goes by the icons and not their larger hit areas. */}
       <ul className="-mb-2 -ml-2 -mt-1 flex">
-        {links.map(({ icon, label, href }, i) => (
-          <li key={icon} {...revealed(i)}>
-            {/* Without an address yet it is a plain icon: not clickable, not focusable. */}
-            <a
-              href={href || undefined}
-              {...(href.startsWith("http") && { target: "_blank", rel: "noreferrer" })}
-              aria-label={label}
-              title={label}
-              className={style}
-            >
-              <Icon name={icon} />
-            </a>
-          </li>
-        ))}
+        {links.map(({ icon, label, ...link }, i) => {
+          const href = icon === "mail" && email ? `mailto:${email}` : link.href;
+          return (
+            <li key={icon} {...revealed(i)}>
+              {/* Without an address it is a plain icon: not clickable, not focusable. */}
+              <a
+                href={href || undefined}
+                {...(href.startsWith("http") && { target: "_blank", rel: "noreferrer" })}
+                aria-label={label}
+                title={label}
+                className={style}
+              >
+                <Icon name={icon} />
+              </a>
+            </li>
+          );
+        })}
         <li {...revealed(links.length)}>
           <button
             type="button"
