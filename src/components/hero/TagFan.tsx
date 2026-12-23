@@ -11,6 +11,7 @@ const TILT = 5; // degrees between neighbouring cards at rest
 const TILT_OPEN = 8; // …and while the fan is opened
 const SPREAD = 14; // px neighbours move apart when it opens
 const THUMB_PX = 260; // width the first page is drawn at
+const LIFT = 4; // px a card rises when pointed at; more and it crowds the answer above
 const SPRING = { type: "spring", stiffness: 320, damping: 26 } as const;
 
 const KIND = { file: "PDF", photos: "Photos", page: "Website" } as const;
@@ -49,9 +50,9 @@ export default function TagFan({ tags, onOpen }: { tags: Tag[]; onOpen: (tag: Ta
             animate={{
               opacity: 1,
               x: fanned ? i * SPREAD : 0,
-              y: Math.abs(place) * 5 - (up ? 12 : 0),
+              y: Math.abs(place) * 5 - (up ? LIFT : 0),
               rotate: up ? 0 : place * (fanned ? TILT_OPEN : TILT) || (tags.length === 1 ? -2 : 0),
-              scale: up ? 1.05 : 1,
+              scale: up ? 1.02 : 1,
             }}
             transition={SPRING}
             style={{ zIndex: up ? tags.length : i, originY: 1 }}

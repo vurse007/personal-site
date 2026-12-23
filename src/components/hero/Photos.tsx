@@ -25,9 +25,9 @@ export function PhotoGrid({ path, onOpen }: { path: string; onOpen: (photos: Pho
 
   const items = useMemo(
     () =>
-      (photos ?? []).map(({ name, thumb, width, height }, i) => ({
+      (photos ?? []).map(({ name, thumb, full, width, height }, i) => ({
         id: thumb,
-        img: thumb,
+        img: full, // the thumbnail is too soft at this size
         width,
         height,
         title: name || undefined,
@@ -42,11 +42,11 @@ export function PhotoGrid({ path, onOpen }: { path: string; onOpen: (photos: Pho
   return (
     <Masonry
       items={items}
-      columnWidth={160} // three across on a laptop, two on a phone
-      gap={8}
+      columnWidth={300} // two across on a laptop, one on a phone
+      gap={10}
       radius={8}
       draggable={false}
-      lightbox={false} // it covers the chat, and would enlarge the thumbnail
+      lightbox={false} // it covers the chat
       onItemClick={(_, i) => onOpen(photos, i)}
     />
   );
