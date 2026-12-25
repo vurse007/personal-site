@@ -20,6 +20,7 @@ const NOT_COVERED_REDIRECT = "I don’t have that on file — want to ask about 
 const UNREACHABLE = "I can’t reach my files right now. Please try again in a moment.";
 const GREETING = "Hi! Ask me about Ayush’s research, projects, or what he does for fun.";
 const THANKS = "You’re welcome!";
+const TROUBLE = "I’m having trouble answering that right now. Please try again in a moment.";
 const SMALL_TALK = "I’m just here to talk about Ayush — ask me about his research, projects, or what he does for fun.";
 const REST_NOT_COVERED = "I don’t have the rest of that on file.";
 const CLEARLY = 0.5; // the search score at which a simple question needs no planning
@@ -424,6 +425,11 @@ export async function* answer(question: string, history: Exchange[] = []): Async
     }
   }
   if (!found.sure) {
+    // Passages came up, but no model got to read them, so the answer may well be there.
+    if (worthAsking && !sensitive && model?.kind !== "chat" && model?.kind !== "small") {
+      yield say(TROUBLE);
+      return;
+    }
     yield say(sensitive ? NOT_COVERED : NOT_COVERED_REDIRECT);
     return;
   }

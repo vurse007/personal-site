@@ -90,13 +90,15 @@ export const onChatUsed = (listener: typeof reportUsed) => {
 };
 
 /** Asks the server's chat model. The caller checks the status. */
-export async function postChat(body: object, timeout: number): Promise<Response> {
+export async function postChat(body: object, timeout: number, startWithin = timeout): Promise<Response> {
+  const slow = new AbortController();
+  const timer = window.setTimeout(() => slow.abort(), startWithin);
   const res = await fetch(`${CORTEX_URL}/chat`, {
     method: "POST",
     headers: { ...headers(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeout),
-  });
+    signal: AbortSignal.any([AbortSignal.timeout(timeout), slow.signal]),
+  }).finally(() => window.clearTimeout(timer));
   const share = res.headers.get("X-Chat-Used");
   if (share !== null) reportUsed(Number(share));
   return res;

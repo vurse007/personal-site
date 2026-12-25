@@ -14,11 +14,11 @@ let current: string | null = null;
 
 const inDate = (pass: string | null) => !!pass && Number(pass.split(".")[0]) > Date.now() + MARGIN_MS;
 
-/** The pass, if there is one that still counts. Kept for this tab, so going home doesn't mean another check. */
+/** The pass, if there is one that still counts. Kept for this browser, so another visit or tab doesn't mean another check, and the chat's daily limit can be counted by it. */
 export function readPass(): string | null {
   if (!inDate(current)) {
     try {
-      current = sessionStorage.getItem(STORED);
+      current = localStorage.getItem(STORED);
     } catch {
       // storage is off: it lasts as long as the page
     }
@@ -29,7 +29,7 @@ export function readPass(): string | null {
 export function keepPass(pass: string) {
   current = pass;
   try {
-    sessionStorage.setItem(STORED, pass);
+    localStorage.setItem(STORED, pass);
   } catch {
     // as above
   }
