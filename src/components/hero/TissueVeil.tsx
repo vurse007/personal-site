@@ -17,7 +17,9 @@ const CROP = { x: 0, y: 0, w: 1, h: 0.925 };
 const FOCUS = { x: 0.62, y: 0.5 };
 
 const CELL_SIZE = 6; // CSS px per dither cell; the heatmap arrives in cells this size
-const REVEAL_RADIUS = 180; // CSS px around the cursor
+const REVEAL_SHARE = 0.204; // radius around the cursor, as a share of the panel's size (the square root of its area): 180px on a 1440 × 900 laptop
+const REVEAL_MIN = 95; // CSS px; smaller would hide under a finger
+const REVEAL_MAX = 280;
 const REVEAL_CORE = 0.45; // inner fraction of the radius that is fully revealed
 const LINGER_TIME = 1.2; // s for a revealed cell to knit back to fluorescence
 const TAP_STRENGTH = 1.6; // touch reveals last LINGER_TIME × this
@@ -272,6 +274,8 @@ type Layout = {
   imgH: number;
   cols: number;
   rows: number;
+  /** How far the cursor reveals around itself (CSS px). */
+  reveal: number;
 };
 
 /** object-fit: cover of the crop rect, anchored at FOCUS. One rect for both layers. */
@@ -294,6 +298,7 @@ function computeLayout(w: number, h: number, natW: number, natH: number): Layout
     imgH: natH * s,
     cols: Math.max(1, Math.ceil(w / CELL_SIZE)),
     rows: Math.max(1, Math.ceil(h / CELL_SIZE)),
+    reveal: Math.min(REVEAL_MAX, Math.max(REVEAL_MIN, Math.sqrt(w * h) * REVEAL_SHARE)),
   };
 }
 
@@ -615,7 +620,7 @@ export default function TissueVeil() {
     /* ── reveal trail ── */
     const stamp = (cx: number, cy: number, strength: number) => {
       const { cols, rows } = layout;
-      const r = REVEAL_RADIUS;
+      const r = layout.reveal;
       const x0 = Math.max(0, Math.floor((cx - r) / CELL_SIZE));
       const x1 = Math.min(cols - 1, Math.floor((cx + r) / CELL_SIZE));
       const y0 = Math.max(0, Math.floor((cy - r) / CELL_SIZE));
@@ -642,7 +647,7 @@ export default function TissueVeil() {
         // Fill in fast moves so the trail stays continuous.
         const dx = x - pointer.lx;
         const dy = y - pointer.ly;
-        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (REVEAL_RADIUS * 0.25)));
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (layout.reveal * 0.25)));
         for (let s = 1; s <= steps; s++) stamp(pointer.lx + (dx * s) / steps, pointer.ly + (dy * s) / steps, pointer.strength);
       }
       pointer.lx = x;
