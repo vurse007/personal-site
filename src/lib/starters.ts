@@ -48,10 +48,14 @@ export function loadAnswers(): Promise<Map<string, Written>> {
 const ABOUT_IMAGE =
   /\b(am i|are we|i[’']?m) looking at\b|\bon the (left|screen)\b|\b(this|that|the) (tissue )?(image|picture|heat ?map|animation|visual)\b/i;
 
+/** "This" is the site itself, as in "How did you build this?" */
+const ABOUT_SITE = /\bhow\b.*\b(?:(?:build|built|make|made|code|coded) this|(?:was|is) this (?:built|made|coded))\W*$/i;
+
 export async function writtenAnswer(question: string): Promise<Line[] | null> {
   const answers = await loadAnswers();
   const under = (heading: string) => answers.get(heading)?.lines ?? null;
   if (ABOUT_IMAGE.test(question)) return under("the image");
+  if (ABOUT_SITE.test(question)) return under("this site");
   const asked = terms(question);
   if (!asked.length && /\b(made|make|making|working on|worked on)\b/i.test(question)) return under("projects");
   if (!asked.length) return /\b(who|about (ayush|him|you|yourself))\b/i.test(question) ? under("about") : null;

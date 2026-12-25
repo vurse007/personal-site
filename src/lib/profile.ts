@@ -25,6 +25,7 @@ export const profile = {
   links,
   /** Conversation starters. `phone` replaces `text` where the tissue sits above instead of on the left. */
   prompts: [
+    { text: "Give me the 30-second version" },
     { text: "What am I looking at on the left?", phone: "What’s the image at the top?" },
     { text: "Tell me about your research" },
     { text: "What do you do for fun?" },

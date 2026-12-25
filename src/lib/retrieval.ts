@@ -67,6 +67,7 @@ const RELATED: [triggers: string, related: string][] = [
   ["teach teaches teaching taught instructor", "taught instructor teaching"],
   ["language languages speak speaks", "languages english spanish python"],
   ["interest interests interested passionate passion passions", "interests interested biology health"],
+  ["important impressive significant proud proudest top biggest matters activities activity extracurricular extracurriculars", "main activities most important"],
   ["projects project build built building engineering", "device app project built engineering"],
   ["sat act", "sat"],
   ["score scores scored test tests", "sat psat"],

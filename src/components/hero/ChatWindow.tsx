@@ -123,6 +123,13 @@ export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onC
   );
 }
 
+const LABEL = /^[A-Z][^:.,–]{2,28}:(?=\s|$)/;
+
+const LABELED = "font-medium text-white";
+
+/** A bullet's opening words, up to their colon, shown in bold so an answer can be skimmed. */
+const labelOf = ({ text, bullet }: Turn["lines"][number]) => (bullet && LABEL.exec(text)?.[0]) || "";
+
 /** The thinking line and the answer share one grid cell, so one fades into the other in place. */
 function Answer({ turn, onOpenTag }: { turn: Turn; onOpenTag: (tag: Tag) => void }) {
   return (
@@ -149,7 +156,18 @@ function Answer({ turn, onOpenTag }: { turn: Turn; onOpenTag: (tag: Tag) => void
         >
           {turn.lines.map((line, i) => (
             <p key={i} className={line.bullet ? "relative pl-4 before:absolute before:left-0 before:content-['–']" : ""}>
-              {turn.done ? line.text : line.text.split(/(\s+)/).map((word, w) => (word.trim() ? <ScrambleWord key={w} text={word} /> : word))}
+              {turn.done ? (
+                <>
+                  <span className={LABELED}>{line.text.slice(0, labelOf(line).length)}</span>
+                  {line.text.slice(labelOf(line).length)}
+                </>
+              ) : (
+                line.text.split(/(\s+)/).map((word, w, all) => (
+                  <span key={w} className={all.slice(0, w + 1).join("").length <= labelOf(line).length ? LABELED : undefined}>
+                    {word.trim() ? <ScrambleWord text={word} /> : word}
+                  </span>
+                ))
+              )}
               {!turn.done && i === turn.lines.length - 1 && (
                 <span
                   aria-hidden
