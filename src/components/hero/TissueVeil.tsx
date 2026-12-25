@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { getVeilActivity } from "@/lib/veilActivity";
-import { INTRO_PLACEHOLDER, INTRO_PLACEHOLDER_COLS, INTRO_PLACEHOLDER_ROWS } from "./introPlaceholder";
+import { INTRO_PLACEHOLDER } from "./introPlaceholder";
 import { finishEntrance, resetEntrance, setIntroProgress } from "@/lib/entrance";
 
 /* ─────────────────────────── Tuning ─────────────────────────── */
@@ -35,11 +35,13 @@ const WAVE_LEAD = 80; // CSS px, dithered leading edge (its right side)
 const WAVE_TAIL = 700; // CSS px, the wake that fades out behind the crest
 const WAVE_WOBBLE = 45; // CSS px the front bends, so it isn't a ruler-straight line
 
-// Intro: the heatmap starts as the placeholder's big blocks, then is worked through a square chunk at a time: down
+// Intro: the heatmap starts as big blocks, in chunks that divide the panel evenly at any size, then is worked through a square chunk at a time: down
 // a column of chunks, then on to the next, left to right. Each pass over a chunk fills in finer pixels, column by column.
 const INTRO_MS = 3000;
-const INTRO_CHUNK = 4; // the placeholder's blocks along each side of a chunk
+const INTRO_CHUNK = 4; // blocks along each side of a chunk
+const INTRO_CHUNKS_DOWN = [4, 5, 6]; // how many chunks tall it may be: whichever makes them closest to square
 const INTRO_SMALLEST = 5; // CSS px; blocks stop splitting about here and go straight to sharp, as finer ones only shimmer
+const INTRO_SETTLE = 0.3; // s the placeholder's rough colours take to become the exact ones
 const INTRO_PASS = 0.12; // s one pass takes to cross a chunk
 const INTRO_TICK = 0.03; // s between updates, so pixels land in batches, like work being finished
 const INTRO_HANDOFF_MS = 250; // crossfade from the intro to the veil's own drawing of the same image
@@ -328,7 +330,30 @@ async function cropForTexture(img: HTMLImageElement, maxSide: number): Promise<T
 
 /* ─────────────────────────── Intro ─────────────────────────── */
 
-const INTRO_MAX_SPLITS = 6; // 44 × 2⁶ = 2816 blocks across
+const INTRO_MAX_SPLITS = 6;
+
+/** The intro's biggest blocks, across and down: whole chunks of them fill the panel exactly. */
+function introBlocks({ w, h }: Layout) {
+  const options = INTRO_CHUNKS_DOWN.map((down) => {
+    const across = Math.max(1, Math.round((w * down) / h));
+    return { across, down, skew: Math.abs(Math.log((w / across) * (down / h))) };
+  });
+  const { across, down } = options.reduce((a, b) => (b.skew < a.skew ? b : a));
+  return [across * INTRO_CHUNK, down * INTRO_CHUNK] as const;
+}
+
+/** The part of the crop on screen, in fractions of the crop: x, y, width, height. */
+const onScreen = (l: Layout) => [-l.cropLeft / l.cropW, -l.cropTop / l.cropH, l.w / l.cropW, l.h / l.cropH] as const;
+
+/** The placeholder, cut to the same blocks as the intro's first frame. */
+function placeholderFor(l: Layout, placeholder: HTMLImageElement): string {
+  const c = document.createElement("canvas");
+  [c.width, c.height] = introBlocks(l);
+  const [x, y, w, h] = onScreen(l);
+  const { naturalWidth: nw, naturalHeight: nh } = placeholder;
+  c.getContext("2d")?.drawImage(placeholder, x * nw, y * nh, w * nw, h * nh, 0, 0, c.width, c.height);
+  return c.toDataURL();
+}
 
 const INTRO_VERT = `#version 300 es
 in vec2 aPos;
@@ -346,48 +371,46 @@ precision highp float;
 precision highp int;
 uniform highp sampler2D uImage;
 uniform vec2 uRes;    // canvas, device px
-uniform vec2 uOrigin; // top-left of the image on the canvas, device px
-uniform vec2 uSize;   // the image on the canvas, device px
+uniform vec2 uBlocks; // the biggest blocks on screen, across and down
 uniform int uTop;     // mip level of the biggest blocks
 uniform int uSplits;  // splits until blocks are at their smallest; one more step then sharpens them
-uniform vec2 uFirst;  // the top-left block on screen, where the chunks are counted from
-uniform vec2 uChunks; // chunks on screen, across and down
 uniform float uTime;  // s
 out vec4 outColor;
-const vec2 GRID = vec2(${INTRO_PLACEHOLDER_COLS}.0, ${INTRO_PLACEHOLDER_ROWS}.0);
 const float CHUNK = ${INTRO_CHUNK.toFixed(1)};
+const float SETTLE = ${INTRO_SETTLE.toFixed(3)};
 const float PASS = ${INTRO_PASS.toFixed(3)};
 const float TICK = ${INTRO_TICK.toFixed(3)};
 const float TOTAL = ${(INTRO_MS / 1000 - INTRO_TICK).toFixed(3)};
 
 vec3 block(vec2 uv, int splits, out vec2 cell) {
-  vec2 grid = GRID * exp2(float(splits));
+  vec2 grid = uBlocks * exp2(float(splits));
   cell = clamp(floor(uv * grid), vec2(0.0), grid - 1.0);
   return texelFetch(uImage, ivec2(cell), uTop - splits).rgb;
 }
 
 void main() {
-  vec2 uv = (vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) - uOrigin) / uSize;
+  vec2 uv = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes;
+  vec2 chunks = uBlocks / CHUNK;
   vec3 sharp = texture(uImage, uv).rgb;
   vec2 cell;
   vec3 color = block(uv, 0, cell);
-  vec2 place = (cell - uFirst) / CHUNK;
-  vec2 chunk = floor(place);
+  vec2 chunk = floor(cell / CHUNK);
   // Chunks start one after another, the last just in time to finish.
-  float turn = (chunk.x * uChunks.y + chunk.y) / max(1.0, uChunks.x * uChunks.y - 1.0);
+  float turn = (chunk.x * chunks.y + chunk.y) / max(1.0, chunks.x * chunks.y - 1.0);
   float begin = turn * (TOTAL - PASS * float(uSplits + 1));
   float now = floor(uTime / TICK) * TICK;
   for (int i = 0; i <= uSplits; i++) {
     // How far across its chunk this block is, in columns of the size it is about to split into.
     float fine = exp2(float(min(i + 1, uSplits)));
-    float across = fract((floor(uv.x * GRID.x * fine) / fine - uFirst.x) / CHUNK + 1e-4);
+    float across = fract(floor(uv.x * uBlocks.x * fine) / fine / CHUNK + 1e-4);
     float start = begin + PASS * (float(i) + across);
     if (now < start) break;
     color = i < uSplits ? block(uv, i + 1, cell) : sharp;
   }
   // The texture is read as light; back to sRGB for the screen.
   color = mix(color * 12.92, 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, color));
-  outColor = vec4(color, 1.0);
+  float shown = min(1.0, uTime / SETTLE);
+  outColor = vec4(color * shown, shown);
 }
 `;
 
@@ -396,13 +419,15 @@ async function createIntro(img: HTMLImageElement, l: Layout, canvas: HTMLCanvasE
   const gl = canvas.getContext("webgl2", { antialias: false, depth: false, powerPreference: "low-power" });
   if (!gl) return null;
   const dpr = canvas.width / l.w;
-  const across = (l.cropW * canvas.width) / l.w / INTRO_PLACEHOLDER_COLS; // device px per block at the start
+  const blocks = introBlocks(l);
+  const across = canvas.width / blocks[0]; // device px per block at the start
   const top = Math.min(INTRO_MAX_SPLITS, Math.max(1, Math.ceil(Math.log2(across))));
   const splits = Math.min(top, Math.max(1, Math.floor(Math.log2(across / (INTRO_SMALLEST * dpr)))));
   const { naturalWidth: nw, naturalHeight: nh } = img;
-  const image = await createImageBitmap(img, nw * CROP.x, nh * CROP.y, nw * CROP.w, nh * CROP.h, {
-    resizeWidth: INTRO_PLACEHOLDER_COLS << top,
-    resizeHeight: INTRO_PLACEHOLDER_ROWS << top,
+  const [x, y, w, h] = onScreen(l);
+  const image = await createImageBitmap(img, nw * (CROP.x + x * CROP.w), nh * (CROP.y + y * CROP.h), nw * CROP.w * w, nh * CROP.h * h, {
+    resizeWidth: blocks[0] << top,
+    resizeHeight: blocks[1] << top,
     resizeQuality: "high",
   });
 
@@ -440,15 +465,9 @@ async function createIntro(img: HTMLImageElement, l: Layout, canvas: HTMLCanvasE
   const at = (name: string) => gl.getUniformLocation(program, name);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.uniform2f(at("uRes"), canvas.width, canvas.height);
-  gl.uniform2f(at("uOrigin"), l.cropLeft * dpr, l.cropTop * dpr);
-  gl.uniform2f(at("uSize"), l.cropW * dpr, l.cropH * dpr);
+  gl.uniform2f(at("uBlocks"), blocks[0], blocks[1]);
   gl.uniform1i(at("uTop"), top);
   gl.uniform1i(at("uSplits"), splits);
-  const block = l.cropW / INTRO_PLACEHOLDER_COLS; // CSS px
-  const first = [l.cropLeft, l.cropTop].map((start) => Math.floor(-start / block + 1e-3));
-  const chunks = [l.w - l.cropLeft, l.h - l.cropTop].map((end, i) => Math.ceil((end / block - first[i]) / INTRO_CHUNK - 1e-3));
-  gl.uniform2f(at("uFirst"), first[0], first[1]);
-  gl.uniform2f(at("uChunks"), chunks[0], chunks[1]);
   const time = at("uTime");
 
   return {
@@ -556,6 +575,16 @@ export default function TissueVeil() {
       }
     };
 
+    /* ── the intro's first frame, there before the images are ── */
+    const placeholder = new Image();
+    placeholder.onload = () => drawPlaceholder();
+    placeholder.src = INTRO_PLACEHOLDER;
+    let introStarted = false;
+    const drawPlaceholder = () => {
+      if (disposed || introStarted || !placeholder.naturalWidth || layout.w <= 1) return;
+      intro.style.backgroundImage = `url(${placeholderFor(layout, placeholder)})`;
+    };
+
     const applyLayout = () => {
       const w = wrap.clientWidth;
       const h = wrap.clientHeight;
@@ -564,6 +593,7 @@ export default function TissueVeil() {
       layout = computeLayout(w, h, natW, natH);
       placeImg(baseImg);
       placeImg(heatImg);
+      drawPlaceholder();
 
       const n = layout.cols * layout.rows;
       if (layout.cols !== prev.cols || layout.rows !== prev.rows) {
@@ -866,6 +896,7 @@ export default function TissueVeil() {
       const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
       intro.width = Math.round(layout.w * dpr);
       intro.height = Math.round(layout.h * dpr);
+      introStarted = true;
       const resolve = await createIntro(heatImg, layout, intro);
       if (disposed) return resolve?.destroy();
       if (resolve) {
@@ -953,15 +984,11 @@ export default function TissueVeil() {
         <img ref={heatRef} src={HEAT_SRC} alt="" draggable={false} decoding="async" fetchPriority="high" className="absolute max-w-none [image-rendering:auto]" />
       </div>
       <canvas ref={canvasRef} aria-hidden className="absolute inset-0 size-full opacity-0" />
-      {/* Its background is the intro's first frame, so the tissue is there before any image or script loads. */}
+      {/* Its background becomes the intro's first frame, so the tissue is there before the images load. */}
       <canvas
         ref={introRef}
         aria-hidden
-        className="pointer-events-none absolute inset-0 size-full bg-cover [image-rendering:pixelated]"
-        style={{
-          backgroundImage: `url(${INTRO_PLACEHOLDER})`,
-          backgroundPosition: `${FOCUS.x * 100}% ${FOCUS.y * 100}%`,
-        }}
+        className="pointer-events-none absolute inset-0 size-full bg-[length:100%_100%] [image-rendering:pixelated]"
       />
     </div>
   );
