@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Photo, Tag } from "@/lib/cortex";
 import { openPdf } from "@/lib/pdf";
 import { useSmoothScroll } from "@/lib/useSmoothScroll";
-import { quietButton } from "./ChatWindow";
+import { Glyph, control } from "./controls";
 import { LargePhoto, PhotoGrid } from "./Photos";
 
 const MAX_DPR = 2;
@@ -44,10 +44,10 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
         transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
         className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black/25 font-ui text-white backdrop-blur-[6px] backdrop-saturate-150 split:inset-auto split:bottom-6 split:left-6 split:top-[5.25rem] split:w-[calc(60vw-3rem)] split:rounded-3xl split:border split:border-white/25 split:bg-black/5"
       >
-        <header className="flex shrink-0 items-baseline justify-between gap-6 px-5 py-4 text-sm">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-6 px-5 text-[0.92rem] split:px-8">
           <h2 className="truncate text-white/90">{tag.label}</h2>
-          <button ref={closeRef} type="button" onClick={onClose} className={quietButton}>
-            Close
+          <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} className={`${control} w-10`}>
+            <Glyph name="close" />
           </button>
         </header>
         <div

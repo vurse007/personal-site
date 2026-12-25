@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchPhotos, type Photo } from "@/lib/cortex";
 import Masonry from "@/components/reactbits/Masonry";
-import { quietButton } from "./ChatWindow";
+import { Glyph, control } from "./controls";
 
 /** Photos in columns, each in its own shape, so nothing is cropped. */
 export function PhotoGrid({ path, onOpen }: { path: string; onOpen: (photos: Photo[], at: number) => void }) {
@@ -74,26 +74,27 @@ export function LargePhoto({ photos, at, onMove, onBack }: LargeProps) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.2 }}
-      className="absolute inset-x-0 bottom-0 top-[3.25rem] flex flex-col gap-3 bg-black/70 px-5 pb-4 backdrop-blur-xl split:px-8"
+      className="absolute inset-x-0 bottom-0 top-16 flex flex-col gap-3 bg-black/70 px-5 pb-4 backdrop-blur-xl split:px-8"
     >
       {/* The thumbnail is already here, so it stands in until the large one is. */}
       <div key={photo.full} className="relative min-h-0 flex-1">
         <img src={photo.thumb} alt="" className="absolute inset-0 size-full object-contain" />
         <img src={photo.full} alt={photo.name} className="absolute inset-0 size-full object-contain" />
       </div>
-      <footer className="flex shrink-0 items-baseline justify-between gap-4 text-sm">
-        <button ref={backRef} type="button" onClick={onBack} className={quietButton}>
+      {/* Equal sides, so the caption sits in the middle. */}
+      <footer className="grid shrink-0 grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-4 text-[0.92rem]">
+        <button ref={backRef} type="button" onClick={onBack} className={`${control} justify-self-start px-5`}>
           Back
         </button>
-        <p aria-live="polite" className="min-w-0 truncate text-white/90">
+        <p aria-live="polite" className="truncate text-white/70">
           {photo.name || `${at + 1} of ${photos.length}`}
         </p>
-        <span className="flex gap-4">
-          <button type="button" aria-label="Previous photo" disabled={at === 0} onClick={() => onMove(at - 1)} className={`${quietButton} disabled:opacity-30`}>
-            ←
+        <span className="flex gap-2 justify-self-end">
+          <button type="button" aria-label="Previous photo" disabled={at === 0} onClick={() => onMove(at - 1)} className={`${control} w-10`}>
+            <Glyph name="left" />
           </button>
-          <button type="button" aria-label="Next photo" disabled={at === photos.length - 1} onClick={() => onMove(at + 1)} className={`${quietButton} disabled:opacity-30`}>
-            →
+          <button type="button" aria-label="Next photo" disabled={at === photos.length - 1} onClick={() => onMove(at + 1)} className={`${control} w-10`}>
+            <Glyph name="right" />
           </button>
         </span>
       </footer>

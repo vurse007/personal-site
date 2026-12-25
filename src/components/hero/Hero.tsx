@@ -21,11 +21,7 @@ export default function Hero() {
         <TissueVeil />
         <header className="pointer-events-none absolute left-6 top-6 z-10 split:left-8 split:top-7">
           <h1>
-            {/* A full load, not a client-side <Link>: from an open chat, home means the page as it first appears. */}
-            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-            <a href="/" className="pointer-events-auto -my-2 inline-block rounded-sm py-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-white/70">
-              <ScrambleName text={profile.name} className="font-voice text-[1.4375rem] tracking-[-0.01em]" />
-            </a>
+            <ScrambleName text={profile.name} className="font-voice text-[1.4375rem] tracking-[-0.01em]" />
           </h1>
         </header>
       </div>

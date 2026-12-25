@@ -8,6 +8,7 @@ import type { Prompt } from "@/lib/profile";
 import { useSmoothScroll } from "@/lib/useSmoothScroll";
 import { cn } from "@/lib/utils";
 import ScrambleWord from "./ScrambleWord";
+import { Glyph, control } from "./controls";
 import TagFan from "./TagFan";
 import ThinkingLine from "./ThinkingLine";
 
@@ -28,9 +29,6 @@ type Props = {
   onOpenTag: (tag: Tag) => void;
   onClose: () => void;
 };
-
-export const quietButton =
-  "text-white/60 transition-colors hover:text-white focus-visible:text-white focus-visible:underline focus-visible:outline-none";
 
 const LET_GO_MS = 400; // after the reader pulls away, how long before reaching the end counts as coming back
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -75,9 +73,9 @@ export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onC
           !open && "invisible opacity-0",
         )}
       >
-        <div className="flex shrink-0 justify-end pb-4 text-sm">
-          <button type="button" onClick={onClose} className={quietButton}>
-            Close
+        <div className="flex shrink-0 justify-end pb-3">
+          <button type="button" aria-label="Close" onClick={onClose} className={`${control} w-10`}>
+            <Glyph name="close" />
           </button>
         </div>
 
