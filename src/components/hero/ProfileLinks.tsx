@@ -37,7 +37,7 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 }
 
 const style =
-  "flex size-9 items-center justify-center rounded-full text-white/50 transition-colors hover:text-white focus-visible:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/70";
+  "flex size-9 pointer-coarse:size-11 items-center justify-center rounded-full text-white/50 transition-colors focus-visible:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-white/70";
 
 /** Where else to find Ayush. The resume opens in the same viewer the chat uses. */
 export default function ProfileLinks({ links }: { links: readonly ProfileLink[] }) {
@@ -51,19 +51,19 @@ export default function ProfileLinks({ links }: { links: readonly ProfileLink[] 
 
   return (
     <>
-      {/* Negative margins, so spacing goes by the icons and not their larger hit areas. */}
-      <ul className="-mb-2 -ml-2 -mt-1 flex">
+      {/* Negative margins, so spacing goes by the icons and not their larger hit areas. Out of reach while the open chat covers them. */}
+      <ul className="-mb-2 -ml-2 -mt-1 flex flex-wrap group-has-[[aria-label=Chat]:not([inert])]/bio:invisible pointer-coarse:-mb-3 pointer-coarse:-ml-3 pointer-coarse:-mt-2">
         {links.map(({ icon, label, ...link }, i) => {
           const href = icon === "mail" && email ? `mailto:${email}` : link.href;
           return (
             <li key={icon} {...revealed(i)}>
-              {/* Without an address it is a plain icon: not clickable, not focusable. */}
+              {/* Without an address it is a dimmed icon: not clickable, not focusable. */}
               <a
                 href={href || undefined}
                 {...(href.startsWith("http") && { target: "_blank", rel: "noreferrer" })}
                 aria-label={label}
                 title={label}
-                className={style}
+                className={`${style} ${href ? "hover:text-white" : "opacity-50"}`}
               >
                 <Icon name={icon} />
               </a>
@@ -76,7 +76,7 @@ export default function ProfileLinks({ links }: { links: readonly ProfileLink[] 
             aria-label="Resume"
             title="Resume"
             onClick={async () => setResume(await resumeTag())}
-            className={`${style} cursor-pointer`}
+            className={`${style} hover:text-white`}
           >
             <Icon name="resume" />
           </button>

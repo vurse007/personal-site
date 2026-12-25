@@ -3,13 +3,31 @@
 import { MotionConfig, motion } from "motion/react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Photo, Tag } from "@/lib/cortex";
+import { fetchFile, type Photo, type Tag } from "@/lib/cortex";
+import { isStacked } from "@/lib/layout";
 import { openPdf } from "@/lib/pdf";
+import { isResume } from "@/lib/retrieval";
 import { useSmoothScroll } from "@/lib/useSmoothScroll";
-import { Glyph, control } from "./controls";
+import { curly } from "@/lib/utils";
+import { Glyph, roundControl } from "./controls";
+import Loading from "./Loading";
 import { LargePhoto, PhotoGrid } from "./Photos";
 
 const MAX_DPR = 2;
+
+/** Closes the viewer that is open, if any. There is one at a time, whether an icon or the chat opened it. */
+let closeOpen: (() => void) | null = null;
+export const isViewerOpen = () => closeOpen !== null;
+
+/** Saves a file under its own name. The viewer already has it, so nothing is fetched twice. */
+async function save(path: string) {
+  const url = URL.createObjectURL(new Blob([await fetchFile(path)], { type: "application/pdf" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = path.split("/").at(-1)!;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000); // some browsers read it a little later
+}
 
 /**
  * A file, or a grid of photos, on frosted glass: over the
@@ -20,13 +38,34 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
   const scrollRef = useRef<HTMLDivElement>(null);
   useSmoothScroll(scrollRef);
   /** The photo shown large, over the grid. */
-  const [large, setLarge] = useState<{ photos: Photo[]; at: number } | null>(null);
-  const showLarge = useCallback((photos: Photo[], at: number) => setLarge({ photos, at }), []);
+  const [large, setLarge] = useState<{ photos: Photo[]; at: number; opener: Element | null } | null>(null);
+  const showLarge = useCallback((photos: Photo[], at: number) => setLarge({ photos, at, opener: document.activeElement }), []);
   const shown = large !== null;
+  const opener = large?.opener;
+  const stacked = isStacked(); // full screen then, over everything else
+
+  // Before the focus moves in below. Goes back unless the reader has moved on by themselves.
+  useEffect(() => {
+    const before = document.activeElement;
+    return () => {
+      if (before instanceof HTMLElement && document.activeElement === document.body) before.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => closeRef.current?.focus({ preventScroll: true }), [tag.path]);
   useEffect(() => {
+    if (opener instanceof HTMLElement) return () => opener.focus({ preventScroll: true });
+  }, [opener]);
+  useEffect(() => {
+    closeOpen?.();
+    closeOpen = onClose;
+    return () => {
+      if (closeOpen === onClose) closeOpen = null;
+    };
+  }, [onClose]);
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || closeOpen !== onClose) return;
+      e.preventDefault(); // one press, one layer
       if (shown) setLarge(null);
       else onClose();
     };
@@ -37,7 +76,17 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
   return (
     <MotionConfig reducedMotion="user">
       <motion.section
-        aria-label={tag.label}
+        role="dialog"
+        aria-modal={stacked || undefined}
+        aria-label={curly(tag.label)}
+        onKeyDown={(e) => {
+          if (e.key !== "Tab" || !isStacked()) return;
+          const stops = [...e.currentTarget.querySelectorAll<HTMLElement>("button, [tabindex='0']")].filter((el) => !el.closest("[inert]"));
+          const from = e.shiftKey ? stops[0] : stops.at(-1);
+          if (document.activeElement !== from) return;
+          e.preventDefault();
+          (e.shiftKey ? stops.at(-1) : stops[0])?.focus();
+        }}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 10 }}
@@ -45,15 +94,29 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
         className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black/25 font-ui text-white backdrop-blur-[6px] backdrop-saturate-150 split:inset-auto split:bottom-6 split:left-6 split:top-[5.25rem] split:w-[calc(60vw-3rem)] split:rounded-3xl split:border split:border-white/25 split:bg-black/5"
       >
         <header className="flex h-16 shrink-0 items-center justify-between gap-6 px-5 text-[0.92rem] split:px-8">
-          <h2 className="truncate text-white/90">{tag.label}</h2>
-          <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} className={`${control} w-10`}>
-            <Glyph name="close" />
-          </button>
+          <h2 className="truncate text-white/90">{curly(tag.label)}</h2>
+          <span className="flex gap-2">
+            {tag.kind === "file" && isResume(tag.path) && (
+              <button
+                type="button"
+                aria-label="Download resume"
+                title="Download resume"
+                onClick={() => void save(tag.path).catch(() => {})} // the viewer says so when it can't be opened
+                className={roundControl}
+              >
+                <Glyph name="download" />
+              </button>
+            )}
+            <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} className={roundControl}>
+              <Glyph name="close" />
+            </button>
+          </span>
         </header>
         <div
           ref={scrollRef}
           inert={shown}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 split:px-8 split:pb-8 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]"
+          {...(tag.kind === "file" && { tabIndex: 0, role: "group", "aria-label": "Pages" })}
+          className="min-h-0 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white/70 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 split:px-8 split:pb-8 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]"
         >
           <div>
             {tag.kind === "photos" ? (
@@ -63,7 +126,7 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
             )}
           </div>
         </div>
-        {large && <LargePhoto {...large} onMove={(at) => setLarge({ ...large, at })} onBack={() => setLarge(null)} />}
+        {large && <LargePhoto photos={large.photos} at={large.at} onMove={(at) => setLarge({ ...large, at })} onBack={() => setLarge(null)} />}
       </motion.section>
     </MotionConfig>
   );
@@ -94,13 +157,16 @@ function Pdf({ path }: { path: string }) {
   }, [path]);
 
   if (failed) return <Unavailable />;
-  if (!doc) return null;
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col gap-4">
-      {Array.from({ length: doc.pdf.numPages }, (_, i) => (
-        <PdfPage key={i} pdf={doc.pdf} number={i + 1} ratio={doc.ratio} />
-      ))}
-    </motion.div>
+    <Loading as="page">
+      {doc && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4 }} className="flex flex-col gap-4">
+          {Array.from({ length: doc.pdf.numPages }, (_, i) => (
+            <PdfPage key={i} pdf={doc.pdf} number={i + 1} ratio={doc.ratio} />
+          ))}
+        </motion.div>
+      )}
+    </Loading>
   );
 }
 

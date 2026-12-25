@@ -4,8 +4,8 @@ import { pick } from "@/lib/standIns";
 import { loadAnswers } from "@/lib/starters";
 import { CHURN_MS, scramble } from "./ScrambleWord";
 
-const PLAIN = "Ask me anything";
-const LEAD = "Ask me about ";
+const PLAIN = "Ask anything about Ayush";
+const LEAD = "Ask about ";
 const FIRST_MS = 4000; // the plain text holds this long once the bar is in, so it is read first
 const HOLD_MS = 4000; // then each suggestion this long
 const SETTLE_MS = 420; // time a new suggestion takes to unscramble

@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { fetchPhotos, type Tag } from "@/lib/cortex";
 import { openPdf } from "@/lib/pdf";
-import { cn } from "@/lib/utils";
+import { cn, curly } from "@/lib/utils";
 
 /*
  * The motion follows React Bits' Bounce Cards (reactbits.dev): cards pop in one
@@ -98,8 +98,8 @@ function Card({ tag, up }: { tag: Tag; up: boolean }) {
         {tag.kind === "file" ? <Page path={tag.path} /> : tag.kind === "photos" ? <Folder path={tag.path} up={up} /> : <Site url={tag.path} />}
       </span>
       <span className="flex flex-col gap-0.5 border-t border-white/10 px-2.5 pb-2 pt-1.5 leading-tight max-sm:px-2">
-        <span className="truncate text-[0.72rem] text-white/90 max-sm:text-[0.66rem]">{tag.kind === "page" ? tag.label.replace(/\s+website$/i, "") : tag.label}</span>
-        <span className="text-[0.62rem] text-white/50">{KIND[tag.kind]}</span>
+        <span className="truncate text-[max(0.72rem,11.5px)] text-white/90 max-sm:text-[11.5px] max-sm:tracking-[-0.01em]">{tag.kind === "page" ? tag.label.replace(/\s+website$/i, "") : curly(tag.label)}</span>
+        <span className="text-[max(0.68rem,11px)] text-white/60">{KIND[tag.kind]}</span>
       </span>
     </span>
   );

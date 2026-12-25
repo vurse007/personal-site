@@ -12,7 +12,7 @@ const arrivals = profile.links.length + 1 + profile.prompts.length + 1;
 
 export default function Hero() {
   return (
-    <section className="grid min-h-dvh bg-black font-serif text-white split:h-dvh split:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <section className="grid min-h-dvh grid-cols-[minmax(0,1fr)] bg-black font-serif text-white stacked:grid-rows-[auto_1fr] split:h-dvh split:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       {/* First child, so its effect runs before the veil starts the intro. */}
       <ChatBoot />
 
@@ -30,8 +30,7 @@ export default function Hero() {
       <div className="group/bio relative flex flex-col gap-7 border-t border-white/10 px-6 pb-28 pt-8 sm:px-10 sm:pt-12 split:pt-[4.5rem] split:border-l split:border-t-0 split:px-14 split:pb-14">
         <div className="flex flex-col gap-4">
           <ScrambleBio text={profile.bio} className="max-w-[30rem] font-voice text-[1.25rem] leading-[1.55] sm:max-w-[36rem] sm:text-[1.375rem] sm:leading-[1.6] split:max-w-[30rem] text-white/90" />
-          {/* Out of reach while the open chat covers it. */}
-          <div className="font-ui group-has-[[aria-label=Chat]:not([inert])]/bio:invisible">
+          <div className="font-ui">
             <Reveal count={arrivals}>
               <ProfileLinks links={profile.links} />
             </Reveal>

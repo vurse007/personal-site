@@ -8,7 +8,7 @@ import type { Prompt } from "@/lib/profile";
 import { useSmoothScroll } from "@/lib/useSmoothScroll";
 import { cn } from "@/lib/utils";
 import ScrambleWord from "./ScrambleWord";
-import { Glyph, control } from "./controls";
+import { Glyph, roundControl } from "./controls";
 import TagFan from "./TagFan";
 import ThinkingLine from "./ThinkingLine";
 
@@ -19,6 +19,7 @@ export type Turn = {
   tags: Tag[];
   waiting: boolean; // until the first word arrives
   done: boolean;
+  failed: boolean; // nothing could answer it this time
 };
 
 type Props = {
@@ -26,6 +27,7 @@ type Props = {
   turns: Turn[];
   prompts: readonly Prompt[];
   onAsk: (question: string) => void;
+  onRetry: (turn: Turn) => void;
   onOpenTag: (tag: Tag) => void;
   onClose: () => void;
 };
@@ -39,8 +41,10 @@ const rise = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, tra
  * it fills the right column above the ask bar. It stays mounted so that
  * opening it is only a crossfade with the bio.
  */
-export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onClose }: Props) {
+export default function ChatWindow({ open, turns, prompts, onAsk, onRetry, onOpenTag, onClose }: Props) {
   const logRef = useRef<HTMLDivElement>(null);
+  const latestRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const pinned = useRef(true); // follow new text unless the reader has scrolled up
   const lastTop = useRef(0);
   const movedUpAt = useRef(-Infinity);
@@ -57,24 +61,31 @@ export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onC
     pinned.current = true; // a new question always brings the reader back down
   }, [latest]);
   useEffect(() => {
-    if (pinned.current) scrollToEnd();
+    if (pinned.current) scrollToEnd(latestRef.current); // a long answer stays at its beginning
   }, [turns, open, scrollToEnd]);
+
+  // The question that opened this is covered now, so the keyboard would be left nowhere.
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => {
+      const at = document.activeElement;
+      if (!at || at === document.body || at.closest("[inert]")) closeRef.current?.focus({ preventScroll: true });
+    }, 60); // once the fade has begun; it can't be focused while hidden
+    return () => window.clearTimeout(timer);
+  }, [open, latest]);
 
   return (
     <MotionConfig reducedMotion="user">
       <section
         aria-label="Chat"
         inert={!open}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onClose();
-        }}
         className={cn(
           "fixed inset-x-4 bottom-[calc(5.5rem+var(--keyboard,0px))] top-4 z-20 flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/55 px-5 pb-5 pt-4 backdrop-blur-xl transition-[opacity,visibility] duration-300 ease-out split:absolute split:inset-x-0 split:bottom-[8.5rem] split:top-0 split:rounded-none split:border-0 split:bg-black split:px-14 split:pb-0 split:pt-8 split:backdrop-blur-none",
           !open && "invisible opacity-0",
         )}
       >
-        <div className="flex shrink-0 justify-end pb-3">
-          <button type="button" aria-label="Close" onClick={onClose} className={`${control} w-10`}>
+        <div className="flex shrink-0 justify-end">
+          <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} className={roundControl}>
             <Glyph name="close" />
           </button>
         </div>
@@ -98,20 +109,20 @@ export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onC
             else if (left < 48 && e.timeStamp - movedUpAt.current > LET_GO_MS) pinned.current = true;
             lastTop.current = el.scrollTop;
           }}
-          className="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-0.5 [scrollbar-width:none] split:-mx-10 split:px-10"
+          className="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-5 [scrollbar-width:none] [mask-image:linear-gradient(to_bottom,transparent,black_1.25rem,black_calc(100%-1.25rem),transparent)] split:-mx-10 split:px-10"
         >
           {/* The padding keeps the end of the chat clear of the ask bar; scrolled up, text runs right down to it. */}
           <div className="flex flex-col gap-12 pb-8 split:pb-20">
             {turns.length === 0 && <PromptList prompts={prompts} onAsk={onAsk} />}
             {turns.map((turn) => (
-              <article key={turn.id} className="flex flex-col gap-7">
+              <article key={turn.id} ref={turn.id === latest ? latestRef : undefined} aria-busy={!turn.done} className="flex flex-col gap-7">
                 <motion.p
                   {...rise}
                   className="max-w-[85%] self-end rounded-3xl border border-white/20 px-4 py-1.5 text-[0.92rem] text-white/80 [overflow-wrap:anywhere]"
                 >
                   {turn.question}
                 </motion.p>
-                <Answer turn={turn} onOpenTag={onOpenTag} />
+                <Answer turn={turn} onRetry={onRetry} onOpenTag={onOpenTag} />
               </article>
             ))}
           </div>
@@ -129,7 +140,7 @@ const LABELED = "font-medium text-white";
 const labelOf = ({ text, bullet }: Turn["lines"][number]) => (bullet && LABEL.exec(text)?.[0]) || "";
 
 /** The thinking line and the answer share one grid cell, so one fades into the other in place. */
-function Answer({ turn, onOpenTag }: { turn: Turn; onOpenTag: (tag: Tag) => void }) {
+function Answer({ turn, onRetry, onOpenTag }: { turn: Turn; onRetry: (turn: Turn) => void; onOpenTag: (tag: Tag) => void }) {
   return (
     <div className="grid min-h-[1.625em] text-[0.95rem] leading-relaxed text-white/90 *:[grid-area:1/1]">
       <AnimatePresence>
@@ -174,6 +185,15 @@ function Answer({ turn, onOpenTag }: { turn: Turn; onOpenTag: (tag: Tag) => void
               )}
             </p>
           ))}
+          {turn.done && turn.failed && (
+            <button
+              type="button"
+              onClick={() => onRetry(turn)}
+              className="self-start text-white/70 underline underline-offset-4 transition-colors hover:text-white focus-visible:text-white focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-white/70"
+            >
+              Try again
+            </button>
+          )}
           {turn.done && turn.tags.length > 0 && <TagFan tags={turn.tags} onOpen={onOpenTag} />}
         </motion.div>
       )}
@@ -185,7 +205,7 @@ type PromptListProps = { prompts: readonly Prompt[]; onAsk: (question: string) =
 
 export function PromptList({ prompts, onAsk, inert, revealFrom }: PromptListProps) {
   return (
-    <ul inert={inert} className="flex flex-col items-start gap-3">
+    <ul inert={inert} className="flex flex-col items-start gap-3 transition-opacity duration-300 stacked:inert:opacity-0">
       {prompts.map(({ text, phone }, i) => (
         <li key={text} {...(revealFrom !== undefined && revealed(revealFrom + i))}>
           {phone && (
@@ -207,7 +227,7 @@ function PromptChip({ prompt, onAsk }: { prompt: string; onAsk: (question: strin
     <button
       type="button"
       onClick={() => onAsk(prompt)}
-      className="rounded-full border border-white/20 px-4 py-1.5 text-left text-[0.92rem] text-white/70 transition hover:-translate-y-0.5 hover:border-white/50 hover:text-white focus-visible:border-white/70 focus-visible:text-white focus-visible:outline-none motion-reduce:hover:translate-y-0"
+      className="rounded-full border border-white/20 px-4 py-1.5 pointer-coarse:py-2.5 text-left text-[0.92rem] text-white/70 transition hover:-translate-y-0.5 hover:border-white/50 hover:text-white focus-visible:border-white/70 focus-visible:text-white focus-visible:outline-none motion-reduce:hover:translate-y-0"
     >
       {prompt}
     </button>

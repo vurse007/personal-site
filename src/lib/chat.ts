@@ -16,11 +16,13 @@ export type AnswerPart = {
 };
 
 const NOT_COVERED = "I don’t have that on file.";
-const NOT_COVERED_REDIRECT = "I don’t have that on file — want to ask about my research or projects instead?";
+const NOT_COVERED_REDIRECT = "I don’t have that on file — want to ask about his research or projects instead?";
 const UNREACHABLE = "I can’t reach my files right now. Please try again in a moment.";
 const GREETING = "Hi! Ask me about Ayush’s research, projects, or what he does for fun.";
 const THANKS = "You’re welcome!";
 const TROUBLE = "I’m having trouble answering that right now. Please try again in a moment.";
+/** Whether the answer is that nothing could answer it this time, so asking again may work. */
+export const isFailure = (text: string) => text === TROUBLE || text === UNREACHABLE;
 const SMALL_TALK = "I’m just here to talk about Ayush — ask me about his research, projects, or what he does for fun.";
 const REST_NOT_COVERED = "I don’t have the rest of that on file.";
 const CLEARLY = 0.5; // the search score at which a simple question needs no planning

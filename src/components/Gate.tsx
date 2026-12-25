@@ -88,11 +88,11 @@ export default function Gate() {
       <h1 className="font-voice text-[23px] tracking-[-0.01em]">{profile.name}</h1>
       {/* Holds the widget's size, so nothing jumps when it arrives. */}
       <div ref={boxRef} className="min-h-[65px] min-w-[300px]" />
-      <p role="status" className="font-ui text-[0.92rem] text-white/60">
+      <p role="status" className="text-balance font-ui text-[0.92rem] text-white/60">
         {failed ? (
           <>
             That didn’t go through.{" "}
-            <button type="button" onClick={retry} className="cursor-pointer text-white underline underline-offset-4">
+            <button type="button" onClick={retry} className="text-white underline underline-offset-4">
               Try again
             </button>
           </>

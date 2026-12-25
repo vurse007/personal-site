@@ -169,7 +169,7 @@ function describe(text: string): string {
   return [text.replace(/\bsat\b/g, ""), ...extra].join(" "); // "sat" the verb is not the test
 }
 
-const isResume = (path: string) => /resume/i.test(path);
+export const isResume = (path: string) => /resume/i.test(path);
 
 /** The resume, if a public note links one. */
 export async function resumeTag(): Promise<Tag | null> {
