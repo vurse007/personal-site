@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { answer } from "@/lib/chat";
 import type { Tag } from "@/lib/cortex";
 import type { Exchange } from "@/lib/intent";
+import { isStacked } from "@/lib/layout";
 import type { Prompt } from "@/lib/profile";
 import { loadSpinnerVerbs } from "@/lib/spinnerVerbs";
 import ChatWindow, { PromptList, type Turn } from "./ChatWindow";
@@ -19,7 +20,6 @@ const MAX_TAGS = 3; // per answer
 const REMEMBERED = 2; // exchanges a follow-up can refer back to
 const CHIPS_FROM = 4; // place in the entrance, after the icons
 
-const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
 const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 /** Suggested prompts, the "Ask me anything" bar, and the conversation they open. */
@@ -54,7 +54,7 @@ export default function AskPanel({ prompts }: Props) {
   }, []);
 
   const show = () => {
-    if (isPhone() && !open) window.scrollTo({ top: 0 }); // the window sits over the tissue
+    if (isStacked() && !open) window.scrollTo({ top: 0 }); // the window sits over the tissue
     setOpen(true);
     setUsed(true);
   };
@@ -117,7 +117,7 @@ export default function AskPanel({ prompts }: Props) {
           void ask(String(data.get("question") ?? ""));
         }}
         style={bar.style}
-        className={`${bar.className} group fixed inset-x-4 bottom-[calc(1rem+var(--keyboard,0px))] z-30 flex items-center gap-3 rounded-full border border-white/25 bg-black/60 px-6 py-3.5 backdrop-blur-xl transition-colors duration-200 hover:border-white/40 focus-within:border-white! md:static md:bg-transparent md:backdrop-blur-none md:focus-within:bg-white/5`}
+        className={`${bar.className} group fixed inset-x-4 bottom-[calc(1rem+var(--keyboard,0px))] z-30 flex items-center gap-3 rounded-full border border-white/25 bg-black/60 px-6 py-3.5 backdrop-blur-xl transition-colors duration-200 hover:border-white/40 focus-within:border-white! split:static split:bg-transparent split:backdrop-blur-none split:focus-within:bg-white/5`}
       >
         <input
           ref={barRef}
@@ -126,11 +126,11 @@ export default function AskPanel({ prompts }: Props) {
           enterKeyHint="send"
           onFocus={() => {
             setUsed(true);
-            if (isPhone() || turns.length) show();
+            if (isStacked() || turns.length) show();
           }}
           placeholder={hint}
           aria-label="Ask me anything"
-          className="min-w-0 flex-1 bg-transparent text-base text-white outline-none transition-colors placeholder:text-white/50 group-focus-within:placeholder:text-white/70"
+          className="min-w-0 flex-1 bg-transparent text-base text-white pointer-coarse:text-[max(1rem,16px)] outline-none transition-colors placeholder:text-white/50 group-focus-within:placeholder:text-white/70"
         />
       </form>
     </div>

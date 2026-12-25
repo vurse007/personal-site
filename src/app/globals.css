@@ -1,5 +1,20 @@
 @import "tailwindcss";
 
+/*
+ * The two layouts. split: the tissue beside the text. stacked: the tissue
+ * above it, on phones and upright tablets. isStacked() in lib/layout.ts must match.
+ */
+@custom-variant split {
+  @media (min-width: 56rem), (min-width: 48rem) and (orientation: landscape) {
+    @slot;
+  }
+}
+@custom-variant stacked {
+  @media (max-width: 47.99rem), (max-width: 55.99rem) and (orientation: portrait) {
+    @slot;
+  }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
@@ -21,6 +36,17 @@
   :root {
     --background: #0a0a0a;
     --foreground: #ededed;
+  }
+}
+
+/*
+ * Side by side, everything sized in rem follows the window, so the text column
+ * keeps its proportions and fits: 16px at 1440 by 900, by whichever of width
+ * and height is tighter. In percent, so the reader's own text size counts.
+ */
+@media (min-width: 56rem), (min-width: 48rem) and (orientation: landscape) {
+  html {
+    font-size: clamp(81.25%, min(50% + 0.556vw, 50% + 0.889vh), 115%);
   }
 }
 

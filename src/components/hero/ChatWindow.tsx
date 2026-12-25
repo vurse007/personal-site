@@ -37,8 +37,8 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 const rise = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35, ease: EASE } };
 
 /**
- * The conversation. On phones it is a glass window over the tissue; from md
- * up it fills the right column above the ask bar. It stays mounted so that
+ * The conversation. On phones it is a glass window over the tissue; beside it,
+ * it fills the right column above the ask bar. It stays mounted so that
  * opening it is only a crossfade with the bio.
  */
 export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onClose }: Props) {
@@ -71,7 +71,7 @@ export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onC
           if (e.key === "Escape") onClose();
         }}
         className={cn(
-          "fixed inset-x-4 bottom-[calc(5.5rem+var(--keyboard,0px))] top-4 z-20 flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/55 px-5 pb-5 pt-4 backdrop-blur-xl transition-[opacity,visibility] duration-300 ease-out md:absolute md:inset-x-0 md:bottom-[8.5rem] md:top-0 md:rounded-none md:border-0 md:bg-black md:px-14 md:pb-0 md:pt-8 md:backdrop-blur-none",
+          "fixed inset-x-4 bottom-[calc(5.5rem+var(--keyboard,0px))] top-4 z-20 flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-black/55 px-5 pb-5 pt-4 backdrop-blur-xl transition-[opacity,visibility] duration-300 ease-out split:absolute split:inset-x-0 split:bottom-[8.5rem] split:top-0 split:rounded-none split:border-0 split:bg-black split:px-14 split:pb-0 split:pt-8 split:backdrop-blur-none",
           !open && "invisible opacity-0",
         )}
       >
@@ -100,10 +100,10 @@ export default function ChatWindow({ open, turns, prompts, onAsk, onOpenTag, onC
             else if (left < 48 && e.timeStamp - movedUpAt.current > LET_GO_MS) pinned.current = true;
             lastTop.current = el.scrollTop;
           }}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pt-0.5 [scrollbar-width:none]"
+          className="-mx-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-0.5 [scrollbar-width:none] split:-mx-10 split:px-10"
         >
           {/* The padding keeps the end of the chat clear of the ask bar; scrolled up, text runs right down to it. */}
-          <div className="flex flex-col gap-12 pb-8 md:pb-20">
+          <div className="flex flex-col gap-12 pb-8 split:pb-20">
             {turns.length === 0 && <PromptList prompts={prompts} onAsk={onAsk} />}
             {turns.map((turn) => (
               <article key={turn.id} className="flex flex-col gap-7">
@@ -191,11 +191,11 @@ export function PromptList({ prompts, onAsk, inert, revealFrom }: PromptListProp
       {prompts.map(({ text, phone }, i) => (
         <li key={text} {...(revealFrom !== undefined && revealed(revealFrom + i))}>
           {phone && (
-            <div className="md:hidden">
+            <div className="split:hidden">
               <PromptChip prompt={phone} onAsk={onAsk} />
             </div>
           )}
-          <div className={phone && "max-md:hidden"}>
+          <div className={phone && "stacked:hidden"}>
             <PromptChip prompt={text} onAsk={onAsk} />
           </div>
         </li>

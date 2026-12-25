@@ -30,7 +30,7 @@ const ICONS: Record<ProfileLink["icon"] | "resume", { path: string; viewBox?: st
 function Icon({ name }: { name: keyof typeof ICONS }) {
   const { path, viewBox = "0 0 24 24" } = ICONS[name];
   return (
-    <svg viewBox={viewBox} fill="currentColor" fillRule="evenodd" aria-hidden className="size-[19px]">
+    <svg viewBox={viewBox} fill="currentColor" fillRule="evenodd" aria-hidden className="size-[1.1875rem]">
       <path d={path} />
     </svg>
   );

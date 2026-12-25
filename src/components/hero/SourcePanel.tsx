@@ -42,7 +42,7 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 10 }}
         transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-        className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black/25 font-ui text-white backdrop-blur-[6px] backdrop-saturate-150 md:inset-auto md:bottom-6 md:left-6 md:top-[5.25rem] md:w-[calc(60vw-3rem)] md:rounded-3xl md:border md:border-white/25 md:bg-black/5"
+        className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-black/25 font-ui text-white backdrop-blur-[6px] backdrop-saturate-150 split:inset-auto split:bottom-6 split:left-6 split:top-[5.25rem] split:w-[calc(60vw-3rem)] split:rounded-3xl split:border split:border-white/25 split:bg-black/5"
       >
         <header className="flex shrink-0 items-baseline justify-between gap-6 px-5 py-4 text-sm">
           <h2 className="truncate text-white/90">{tag.label}</h2>
@@ -53,7 +53,7 @@ export default function SourcePanel({ tag, onClose }: { tag: Tag; onClose: () =>
         <div
           ref={scrollRef}
           inert={shown}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 md:px-8 md:pb-8 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 split:px-8 split:pb-8 [scrollbar-color:rgb(255_255_255/0.25)_transparent] [scrollbar-width:thin]"
         >
           <div>
             {tag.kind === "photos" ? (

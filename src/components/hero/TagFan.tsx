@@ -8,8 +8,8 @@ import { openPdf } from "@/lib/pdf";
 import { cn } from "@/lib/utils";
 
 const TILT = 5; // degrees between neighbouring cards at rest
-const TILT_OPEN = 8; // …and while the fan is opened
-const SPREAD = 14; // px neighbours move apart when it opens
+const TILT_OPEN = 7; // …and while the fan is opened
+const SPREAD = 12; // px neighbours move apart when it opens, out from the middle
 const THUMB_PX = 260; // width the first page is drawn at
 const LIFT = 4; // px a card rises when pointed at; more and it crowds the answer above
 const SPRING = { type: "spring", stiffness: 320, damping: 26 } as const;
@@ -29,7 +29,7 @@ export default function TagFan({ tags, onOpen }: { tags: Tag[]; onOpen: (tag: Ta
         setOpened(false);
         setChosen(null);
       }}
-      className="flex w-fit max-w-full pb-4 pl-3 pr-8 pt-4"
+      className="flex w-fit max-w-full px-3 pb-4 pt-4"
     >
       {tags.map((tag, i) => {
         const place = i - (tags.length - 1) / 2; // 0 in the middle of the hand
@@ -39,25 +39,33 @@ export default function TagFan({ tags, onOpen }: { tags: Tag[]; onOpen: (tag: Ta
           onPointerEnter: (e: React.PointerEvent) => e.pointerType === "mouse" && setChosen(tag.path),
           onFocus: () => setChosen(tag.path),
           onBlur: () => setChosen(null),
-          className:
-            "group/tag block w-full cursor-pointer rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+          // The outer cards' zones reach as far as the cards move.
+          className: cn(
+            "group/tag relative block w-full cursor-pointer rounded-xl text-left outline-none after:absolute after:inset-0",
+            tags.length > 1 && i === 0 && "after:-left-3",
+            tags.length > 1 && i === tags.length - 1 && "after:-right-3",
+          ),
         };
-        const card = <Card tag={tag} up={up} />;
-        return (
-          <motion.li
-            key={tag.path}
+        const card = (
+          <motion.span
             initial={{ opacity: 0, y: 36, rotate: 0, x: -place * 60 }}
             animate={{
               opacity: 1,
-              x: fanned ? i * SPREAD : 0,
+              x: fanned ? place * SPREAD : 0,
               y: Math.abs(place) * 5 - (up ? LIFT : 0),
               rotate: up ? 0 : place * (fanned ? TILT_OPEN : TILT) || (tags.length === 1 ? -2 : 0),
               scale: up ? 1.02 : 1,
             }}
             transition={SPRING}
-            style={{ zIndex: up ? tags.length : i, originY: 1 }}
-            className="relative w-32 min-w-0 shrink not-first:-ml-4"
+            style={{ originY: 1 }}
+            className="pointer-events-none block rounded-xl group-focus-visible/tag:outline-2 group-focus-visible/tag:outline-offset-2 group-focus-visible/tag:outline-white"
           >
+            <Card tag={tag} up={up} />
+          </motion.span>
+        );
+        return (
+          // The card moves; this, which is what gets pointed at, does not. Otherwise a card could slide away from the cursor.
+          <li key={tag.path} style={{ zIndex: up ? tags.length : i }} className="relative w-32 min-w-0 shrink not-first:-ml-4">
             {tag.kind === "page" ? (
               <a href={tag.path} target="_blank" rel="noreferrer" {...choose}>
                 {card}
@@ -67,7 +75,7 @@ export default function TagFan({ tags, onOpen }: { tags: Tag[]; onOpen: (tag: Ta
                 {card}
               </button>
             )}
-          </motion.li>
+          </li>
         );
       })}
     </ul>

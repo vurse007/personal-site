@@ -74,7 +74,7 @@ export function LargePhoto({ photos, at, onMove, onBack }: LargeProps) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.2 }}
-      className="absolute inset-x-0 bottom-0 top-[3.25rem] flex flex-col gap-3 bg-black/70 px-5 pb-4 backdrop-blur-xl md:px-8"
+      className="absolute inset-x-0 bottom-0 top-[3.25rem] flex flex-col gap-3 bg-black/70 px-5 pb-4 backdrop-blur-xl split:px-8"
     >
       {/* The thumbnail is already here, so it stands in until the large one is. */}
       <div key={photo.full} className="relative min-h-0 flex-1">
