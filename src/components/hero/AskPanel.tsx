@@ -10,6 +10,7 @@ import { loadSpinnerVerbs } from "@/lib/spinnerVerbs";
 import ChatWindow, { PromptList, type Turn } from "./ChatWindow";
 import { revealed } from "./Reveal";
 import SourcePanel from "./SourcePanel";
+import { useHint } from "./useHint";
 
 type Props = { prompts: readonly Prompt[] };
 
@@ -25,6 +26,9 @@ const pause = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 export default function AskPanel({ prompts }: Props) {
   const bar = revealed(CHIPS_FROM + prompts.length);
   const [open, setOpen] = useState(false);
+  const [used, setUsed] = useState(false); // the bar or the chat, ever
+  const barRef = useRef<HTMLInputElement>(null);
+  const hint = useHint(barRef, used);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [source, setSource] = useState<Tag | null>(null);
   const conversation = useRef<Exchange[]>([]);
@@ -52,6 +56,7 @@ export default function AskPanel({ prompts }: Props) {
   const show = () => {
     if (isPhone() && !open) window.scrollTo({ top: 0 }); // the window sits over the tissue
     setOpen(true);
+    setUsed(true);
   };
 
   const ask = async (input: string) => {
@@ -115,13 +120,15 @@ export default function AskPanel({ prompts }: Props) {
         className={`${bar.className} group fixed inset-x-4 bottom-[calc(1rem+var(--keyboard,0px))] z-30 flex items-center gap-3 rounded-full border border-white/25 bg-black/60 px-6 py-3.5 backdrop-blur-xl transition-colors duration-200 hover:border-white/40 focus-within:border-white! md:static md:bg-transparent md:backdrop-blur-none md:focus-within:bg-white/5`}
       >
         <input
+          ref={barRef}
           name="question"
           autoComplete="off"
           enterKeyHint="send"
           onFocus={() => {
+            setUsed(true);
             if (isPhone() || turns.length) show();
           }}
-          placeholder="Ask me anything"
+          placeholder={hint}
           aria-label="Ask me anything"
           className="min-w-0 flex-1 bg-transparent text-base text-white outline-none transition-colors placeholder:text-white/50 group-focus-within:placeholder:text-white/70"
         />

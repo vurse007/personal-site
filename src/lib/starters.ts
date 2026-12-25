@@ -17,7 +17,7 @@ export function readAnswers(note: string): Map<string, Written> {
   const answers = new Map<string, Written>();
   for (const section of note.split(/^## +/m).slice(1)) {
     const [heading, ...rows] = section.split(/\r?\n/).map((row) => row.trim());
-    if (/^links$/i.test(heading)) continue;
+    if (/^(links|ask me about)$/i.test(heading)) continue;
     const written: Written = { topics: new Set(), lines: [] };
     for (const row of rows.filter(Boolean)) {
       const [, label, value] = /^(asked about|link):\s*(.*)$/i.exec(row) ?? [];
@@ -32,15 +32,22 @@ export function readAnswers(note: string): Map<string, Written> {
   return answers;
 }
 
-let loading: Promise<Map<string, Written>> | null = null;
+/** What the ask bar suggests asking about, from the note's list of that name. */
+export function readHints(note: string): string[] {
+  const [, list = ""] = /^## +ask me about\s*$([\s\S]*?)(?=^## |(?![\s\S]))/im.exec(note) ?? [];
+  return [...list.matchAll(/^[-*]\s+(.+)$/gm)].map(([, name]) => plain(name.trim()));
+}
 
-/** Fetches the answers once per page view. Called early, so a starter answers at once. */
-export function loadAnswers(): Promise<Map<string, Written>> {
+type Note = { answers: Map<string, Written>; hints: string[] };
+let loading: Promise<Note> | null = null;
+
+/** Fetches the note once per page view. Called early, so a starter answers at once. */
+export function loadAnswers(): Promise<Note> {
   loading ??= readNote(NOTE)
-    .then(readAnswers)
+    .then((note) => ({ answers: readAnswers(note), hints: readHints(note) }))
     .catch(() => {
       loading = null; // try again with the next question
-      return new Map();
+      return { answers: new Map(), hints: [] };
     });
   return loading;
 }
@@ -52,10 +59,11 @@ const ABOUT_IMAGE =
 const ABOUT_SITE = /\bhow\b.*\b(?:(?:build|built|make|made|code|coded) this|(?:was|is) this (?:built|made|coded))\W*$/i;
 
 export async function writtenAnswer(question: string): Promise<Line[] | null> {
-  const answers = await loadAnswers();
+  const { answers } = await loadAnswers();
   const under = (heading: string) => answers.get(heading)?.lines ?? null;
   if (ABOUT_IMAGE.test(question)) return under("the image");
   if (ABOUT_SITE.test(question)) return under("this site");
+  if (/^\W*why\b/i.test(question)) return null; // reasons are in the notes, not in these overviews
   const asked = terms(question);
   if (!asked.length && /\b(made|make|making|working on|worked on)\b/i.test(question)) return under("projects");
   if (!asked.length) return /\b(who|about (ayush|him|you|yourself))\b/i.test(question) ? under("about") : null;
